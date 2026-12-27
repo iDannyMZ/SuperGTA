@@ -1,0 +1,50 @@
+# Takes commands that run code, and links to programs or archives, out of issues and comments by strangers.
+# The text stays in the comment's edit history, so the owner can see what it was.
+name: Comment guard
+on:
+  issues:
+    types: [opened, edited]
+  issue_comment:
+    types: [created, edited]
+permissions:
+  issues: write
+  pull-requests: write
+jobs:
+  guard:
+    if: ${{ !contains(fromJSON('["OWNER","MEMBER","COLLABORATOR"]'), (github.event.comment || github.event.issue).author_association) }}
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/github-script@v9
+        with:
+          script: |
+            const { comment, issue } = context.payload;
+            const body = (comment || issue).body || '';
+            const plain = body.replace(/[`^\u200b-\u200f\u2060\ufeff]/g, '');
+            const commands = [
+              /\b(iex|irm|iwr)\b\s*[("'$|&-]/i,
+              /\|\s*iex\b/i,
+              /\b(irm|iwr)\s+(https?:|[\w-]+\.[a-z]{2,}\b)/i,
+              /\binvoke-(expression|webrequest|restmethod|command)\b/i,
+              /\bdownload(string|file|data)\s*\(/i,
+              /\b(start-bitstransfer|bitsadmin|frombase64string)\b/i,
+              /\b(powershell|pwsh)(\.exe)?\b[^\n]*\s-(e|ec|enc|encodedcommand|c|command|w|windowstyle)\b/i,
+              /\bmshta(\.exe)?\s+\S*(http|javascript|vbscript)/i,
+              /\bcertutil(\.exe)?\b[^\n]*-(urlcache|decode)/i,
+              /\b(curl|wget)\b[^\n]*(\|\s*(sudo\s+)?(ba|z)?sh\b|&&?|;)/i,
+              /\bbase64\s+(-d|--decode)\b[^\n]*\|/i,
+            ];
+            const links = /\[[^\]\n]*\]\(\s*https?:\/\/[^\s)]+\.(exe|msi|bat|cmd|ps1|vbs|js|scr|hta|jar|com|dll|asi|lnk|reg|iso|zip|rar|7z)(\?[^\s)]*)?\s*\)|https?:\/\/[^\s)<>"']+\/[^\s)<>"'\/]*\.(exe|msi|bat|cmd|ps1|vbs|scr|hta|jar|dll|asi|lnk|reg|iso|zip|rar|7z)(\?[^\s)<>"']*)?(?![\w\/.-])/gi;
+            const own = /https:\/\/github\.com\/iDannyMZ\/(SuperGTA|Superman-GTA6)\/releases\//i;
+            let now = body;
+            if (commands.some(r => r.test(plain))) {
+              now = '⚠️ **Removed automatically:** this had a command that downloads or runs code. '
+                + 'Never paste commands from comments into PowerShell, CMD or the Run box. SuperGTA never asks you to.\n\n'
+                + 'If you were reporting a bug, please post it again without the command.';
+            } else {
+              now = body.replace(links, l => own.test(l) ? l : '**[link to a program or archive removed automatically; please attach logs as .log or .txt]**');
+            }
+            if (now === body) return;
+            const at = { owner: context.repo.owner, repo: context.repo.repo };
+            if (comment) await github.rest.issues.updateComment({ ...at, comment_id: comment.id, body: now });
+            else await github.rest.issues.update({ ...at, issue_number: issue.number, body: now });
+            core.notice('Cleaned a post by ' + (comment || issue).user.login);
