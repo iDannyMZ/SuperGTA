@@ -1,6 +1,6 @@
 @echo off
 setlocal DisableDelayedExpansion
-title SuperGTA v1.2.9 by DannyMZ
+title SuperGTA v1.2.10 by DannyMZ
 if not exist "%~dp0setup\install.ps1" (
   echo.
   echo   Unpack the whole download first: right click on the zip, "Extract all".

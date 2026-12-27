@@ -2139,7 +2139,7 @@ end, ride = function(e)
 end, dead = function(e)
 	return nat("PED::IS_PED_DEAD_OR_DYING", "h,b->b", e, true) == true and nat("PED::IS_PED_HUMAN", "h->b", e) ~= false
 		and not S.aboard(e)
-end, ground = ground_z, coords = coords, alive = function(e, car)
+end, ground = ground_z, coords = coords, real = S.real, alive = function(e, car)
 	if car then return nat("ENTITY::IS_ENTITY_DEAD", "h->b", e) ~= true and not (Carry.held and Carry.held.e == e) end
 	return Carry.posable(e) and not S.aboard(e)
 end}

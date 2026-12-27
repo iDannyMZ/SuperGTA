@@ -88,6 +88,7 @@ function People.tick(me, dir, now, cp)
 				v.dead = not f.alive(e, v.car)
 				if v.car and not v.dead and d < CLOSE + 10 and f.riders then People.board(v, f.riders(e)) end
 				if v.dead and not v.car and not (f.dead and f.dead(e)) then People.list[e] = nil end
+				if v.car and f.real and not f.real(e) then People.list[e] = nil end
 			end
 		end
 	end
