@@ -58,6 +58,7 @@ return {
 	["COMBAT"] = {"COMBATE", "COMBATE", "COMBAT", "KAMPF", "COMBATTIMENTO", "WALKA", "БОЙ", "DÖVÜŞ", "戦闘", "전투", "战斗", "戰鬥"},
 	["Automatic lock-on"] = {"Fijación automática", "Travamento automático", "Verrouillage auto", "Auto-Zielerfassung", "Aggancio automatico", "Autonamierzanie", "Автозахват цели", "Otomatik kilitlenme", "自動ロックオン", "자동 락온", "自动锁定", "自動鎖定"},
 	["Locks on without a key press. The lock-on key lets go"] = {"Fija blancos sin pulsar nada. La tecla de fijar suelta el blanco", "Trava a mira sem apertar nada. A tecla de travar solta o alvo", "Verrouille sans appuyer. La touche de verrouillage libère la cible", "Erfasst Ziele ohne Tastendruck. Die Taste zum Erfassen löst sie wieder", "Aggancia senza premere tasti. Il tasto di aggancio lascia il bersaglio", "Namierza bez naciskania klawisza. Klawisz namierzania puszcza cel", "Захватывает цель без нажатия. Клавиша захвата цели отпускает её", "Tuşa basmadan kilitlenir. Kilitlenme tuşu hedefi bırakır", "キーを押さなくてもロックオンする。ロックオンキーで解除", "키를 누르지 않아도 락온. 락온 키로 해제", "无需按键即可锁定。按锁定键可解除", "不用按鍵就會鎖定。按鎖定鍵可解除"},
+	["On"] = {"Activado", "Ativado", "Activé", "An", "Sì", "Wł.", "Вкл.", "Açık", "オン", "켜짐", "开启", "開啟"},
 	["Off"] = {"Desactivado", "Desativado", "Désactivé", "Aus", "No", "Wył.", "Выкл.", "Kapalı", "オフ", "꺼짐", "关闭", "關閉"},
 	["People"] = {"Gente", "Pessoas", "Gens", "Personen", "Persone", "Ludzie", "Люди", "İnsanlar", "人", "사람", "人物", "人物"},
 	["Vehicles"] = {"Vehículos", "Veículos", "Véhicules", "Fahrzeuge", "Veicoli", "Pojazdy", "Транспорт", "Araçlar", "乗り物", "차량", "载具", "載具"},

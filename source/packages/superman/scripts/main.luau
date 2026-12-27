@@ -883,7 +883,7 @@ function S.can_run(h, e, way)
 	return C.super_speed and not S.flying and abs(way[3]) < 3 and len(way) < 150 and not S.flies(e)
 		and len(Moves.reach.velocity(e)) < 15 and nat("ENTITY::IS_ENTITY_IN_AIR", "h->b", h) ~= true and S.swims(h) ~= true
 end
-local LAUNCH_S, BRAKE_S = 0.58, 1.1
+local LAUNCH_S, BRAKE_S = 0.42, 1.1
 S.TOP, S.GEARS = 536.4, 5
 S.CHARGE_S = 3.2
 S.new_cam = careful("CAMERA::CREATE_CAMERA", "u32,b->i32")
@@ -1102,6 +1102,13 @@ local function batter(e, dir, strength, ram)
 	local lift = soft and 0.5 + strength or not ram and (nat("ENTITY::IS_ENTITY_IN_AIR", "h->b", e) ~= true or (nat("ENTITY::GET_ENTITY_HEIGHT_ABOVE_GROUND", "h,b->f32", e, true) or 0) < 4) and 0.8 + 4 * clamp(dir[3] - 0.3, 0, 1.3) or nil
 	local speed = ram and min(8 + 8 * strength, 10 * strength) or lift and (4 + 2 * strength) * C.car_force / 600 or 8 + 8 * strength
 	if nat("ENTITY::IS_ENTITY_DEAD", "h->b", e) == true then return Carry.launch(e, S.ped, dir, speed, function() end, nil, lift) end
+	if not soft and nat("DECORATOR::DECOR_GET_INT", "h,i32->i32", e, Bridge.h32("sm_jet")) == 1 then
+		nat("DECORATOR::DECOR_SET_INT", "h,i32,i32->b", e, Bridge.h32("sm_jet"), 2)
+		vise.log("superman: a jet is punched out of the sky")
+		S.dents[e] = nil
+		S.wreck.calm(e, false)
+		return Carry.launch(e, S.ped, dir, 20 + 14 * strength, nil, true)
+	end
 	local n = min((S.dents[e] or 0) + 1, (ram or S.wreck.is_air(e)) and CAR_HITS or CAR_HITS - 1)
 	S.dents[e] = n < CAR_HITS and n or nil
 	if n >= CAR_HITS then S.wreck.calm(e, false) return Carry.launch(e, S.ped, dir, 14 + 14 * strength, nil, true) end
@@ -1839,6 +1846,8 @@ local function heat_vision(h, dt)
 		S.hot[ent] = hs
 		hs.t, hs.seen = hs.t + dt, S.time
 		if cuts and is_ped(ent) then
+			local car = nat("PED::GET_VEHICLE_PED_IS_USING", "h,b->h", ent, false)
+			if exists(car) then S.wreck.beam(car, target, norm(sub(target, c)), dt, true) end
 			if C.heat_mode == 5 and not S.wet(target) then Trail.body(ent) end
 			return S.cut_on(ent, hs, target, norm(sub(target, c)), 0)
 		end
@@ -2210,17 +2219,23 @@ function S.leans(r, u)
 	local function over(v, name, on, off) return v > (S.pose_state == name and off or on) and name end
 	return over(-r, "fast_left", 0.5, 0.18) or over(r, "fast_right", 0.5, 0.18) or over(u, "fast_up", 0.6, 0.15) or over(-u, "fast_down", 0.6, 0.15)
 end
-function S.fights(yaw, v)
-	if S.time - (S.fight_t or -99) >= S.MOOD_S then return nil end
+S.DRIFT_S = 0.25
+function S.drifts(yaw, v)
 	local a, b = v[2] * cos(yaw) - v[1] * sin(yaw), v[1] * cos(yaw) + v[2] * sin(yaw)
-	local side = S.pose_state == "fight_left" or S.pose_state == "fight_right"
+	local was = S.drifting(S.pose_state) and S.pose_state or nil
+	if was and S.time - (S.drift_t or -9) < S.DRIFT_S then return was end
+	if sqrt(a * a + b * b) < C.speed * 0.15 then return nil end
+	local side = was == "fight_left" or was == "fight_right"
 	local want = abs(b) > abs(a) * (side and 0.8 or 1.25) and (b < 0 and "fight_left" or "fight_right") or a < 0 and "fight_back" or "fight_ahead"
-	return Poses.there(want) and want or nil
+	if not Poses.there(want) then return nil end
+	if want ~= was then S.drift_t = S.time end
+	return want
 end
+function S.drifting(pose) return pose ~= nil and string.sub(pose, 1, 6) == "fight_" end
 S.OTHER = {0x20, 0x46, 0x43, 0x09, 0x11, 0x45, 0x51, 0x52, 0x02}
 function S.steps(pose) return pose ~= nil and string.sub(pose, 1, 5) == "walk_" end
 function S.stride()
-	for _, k in ipairs(S.OTHER) do if key(k) then return nil end end
+	if key(0x20) or key(0x46) then return nil end
 	local x = pad_axis("LX") + (key(K.d) and 1 or 0) - (key(K.a) and 1 or 0)
 	local y = pad_axis("LY") + (key(K.w) and 1 or 0) - (key(K.s) and 1 or 0)
 	if abs(x) + abs(y) <= 0.2 then return S.steps(S.pose_state) and S.pose_state or nil end
@@ -2249,15 +2264,18 @@ function S.stand(h, dt)
 		for i in ipairs(Def.PAD) do other = other or S.pad_button(i) > 0.5 end
 		if other then S.stance_off, want = S.time + 1.5, nil end
 	end
-	if want and (not steps and S.held_up == 0 and (nat("ENTITY::GET_ENTITY_SPEED", "h->f32", h) or 0) > 0.6 or nat("ENTITY::IS_ENTITY_IN_AIR", "h->b", h) == true or nat("PED::IS_PED_RAGDOLL", "h->b", h) == true
-		or S.swims(h) == true or not Poses.there(want)) then want = nil end
+	if want and (nat("PED::IS_PED_RAGDOLL", "h->b", h) == true or S.swims(h) == true or not Poses.there(want)) then want = nil end
+	local slips = want and (nat("ENTITY::IS_ENTITY_IN_AIR", "h->b", h) == true
+		or not steps and S.held_up == 0 and (nat("ENTITY::GET_ENTITY_SPEED", "h->f32", h) or 0) > (was == "laser" and 2 or 0.6))
+	S.slip_t = slips and (S.slip_t or S.time) or nil
+	if slips and not (S.heat and was and was ~= "stance" and S.time - S.slip_t < 0.4) then want = nil elseif slips then want = was end
 	if want ~= was then set_pose(want, (steps or S.steps(was)) and 0.25 or was == "laser" and (want and 0.4 or 0.45) or was and 0.3 or nil) end
 end
 function S.fly_cam(h, dir, far)
 	local skip, see = {Anchor.object() or false, Carry.held and Carry.held.e or false}, cam()
 	local keep = S.ray_ok and not S.cast(S.pos, add(S.pos, mul(see, -3.4)), h, skip, 83) and 200000 or 0
 	if not far or S.freelook then return keep > 0 and 501 + keep or 0 end
-	local back, near = 2.5, 0
+	local back, near = 2.5 + 2 * clamp((len(S.vel) - C.fast_speed) / max(S.TOP - C.fast_speed, 1), 0, 1), 0
 	if S.ray_ok then
 		local p = S.cast(S.pos, add(S.pos, mul(dir, -5.5 - back)), h, skip, 81)
 		if p then back, near = clamp(len(sub(p, S.pos)) - 5.5, 0, back), 1 end
@@ -2557,7 +2575,7 @@ local function flight(h, dt)
 	elseif S.heat and Poses.there(C.heat_mode == 3 and "laser_blast" or "laser_fly") then state = C.heat_mode == 3 and "laser_blast" or "laser_fly"
 	elseif S.brake_t and S.brake_hard and S.time - S.brake_t < 1.6 and (spd > 10 or S.time - S.brake_t < 0.6) then state = "brake2"
 	elseif S.brake_t and not S.brake_hard and S.time - S.brake_t < BRAKE_S then state = "brake"
-	else state = mode == "fly" and (S.fights(yaw, rel) or "move") or "hover" end
+	else state = S.time - (S.lift_t or -9) > 0.5 and S.drifts(yaw, go and rel or want) or mode == "fly" and "move" or "hover" end
 	Carry.dragging = state == "drag"
 	S.blood_trail(Carry.dragging and {S.pos[1], S.pos[2], g + 0.03} or nil)
 	loop("drag1", Carry.dragging, 0.8)
@@ -2569,7 +2587,7 @@ local function flight(h, dt)
 		S.turning = lerp({S.turning or 0, 0, 0}, {turn / dt, 0, 0}, 1 - math.exp(-8 * dt))[1]
 		roll_to = smooth and clamp(sd * 0.4 - S.turning * 0.7, -1.35, 1.35) or clamp(-turn / dt * 0.45, -1.2, 1.2)
 	else
-		pitch_to, roll_to = state == "launch" and 0 or clamp(math.asin(clamp((thrown or dir)[3], -1, 1)), -80 * RAD, 80 * RAD), 0
+		pitch_to, roll_to = clamp(math.asin(clamp((thrown or dir)[3], -1, 1)), -80 * RAD, 80 * RAD), state == "launch" and S.rushed and S.roll or 0
 	end
 	Carry.leans = C.pose and (thrown or Carry.held and not Carry.held.ped) and true or false
 	if smooth and not Carry.leans then
@@ -2601,10 +2619,10 @@ local function flight(h, dt)
 	end
 	loop("fasterFlight_loop", mode == "hyper", 2)
 	loop("fastFlight_loop", mode == "fast", 0.8)
-	local soft = smooth and not Carry.held and (Poses.flat(state) and (S.pose_state == "launch" and (C.fly_pose == 1 and 0.3 or 0.6) or 0.45) or (state == "brake" or state == "brake2") and 0.35
+	local soft = smooth and not Carry.held and (Poses.flat(state) and (S.pose_state == "launch" and 0.3 or 0.45) or (state == "brake" or state == "brake2") and 0.35
 		or (S.pose_state == "brake" or S.pose_state == "brake2") and 0.6 or state == "launch" and 0.2 or Poses.flat(S.pose_state) and 0.35
 			or (S.pose_state == "laser_fly" or S.pose_state == "laser_blast") and 0.55 or (state == "laser_fly" or state == "laser_blast") and 0.3)
-	set_pose(state, soft or state == "launch" and S.rushed and 0.2 or nil)
+	set_pose(state, soft or state == "launch" and S.rushed and 0.2 or S.drifting(S.pose_state) and (state == "hover" or state == "move") and 0.6 or nil)
 	if there and S.dash and (Anchor.failed() or Anchor.ready() or S.time - (S.takeoff_t or 0) > 1) then
 		S.dash = nil
 		S.vel = add(go.v, mul(rel, 0.2))
@@ -2671,6 +2689,12 @@ function S.coast_off(h)
 	if c and c.held then S.let_go(h, c) end
 end
 function S.down() return S.coast ~= nil or S.tumble ~= nil and S.tumble.limp == true end
+function S.falls(h)
+	if S.flying then return false end
+	if S.down() then return true end
+	local _, _, z = nat("ENTITY::GET_ENTITY_VELOCITY", "h,i32->v3", h, -1)
+	return z ~= nil and z < -7 and nat("ENTITY::IS_ENTITY_IN_AIR", "h->b", h) == true and nat("PED::IS_PED_IN_ANY_VEHICLE", "h,b->b", h, true) ~= true
+end
 function S.end_ways(p)
 	S.run_off() S.coast_off(p) S.steady(p) S.view_off()
 	S.tumble, S.ploughs, S.arc, S.super_run, S.dazed, S.sober = nil, nil, nil, nil, nil, nil
@@ -2717,7 +2741,8 @@ function S.coast_tick(h, dt)
 		end
 		c.pos = add(c.pos, step)
 		local k = c.flat and min((t + dt) / S.LOOSEN, 1) or 0
-		Anchor.move(c.pos, c.turn[1] - 90 * RAD * k, c.turn[2], c.turn[3] * (1 - k))
+		local p, w, r = S.righted(c.turn[1] - 90 * RAD * k, c.turn[2], c.turn[3] * (1 - k))
+		Anchor.move(c.pos, p, w, r)
 		return
 	end
 	local flat = v[1] ^ 2 + v[2] ^ 2
@@ -3131,7 +3156,8 @@ vise.on_tick(function(dt)
 			snd(S.eyes and "glowingEyes_on" or "glowingEyes_off", 2)
 		end
 		local heat_on = key(K.heat) or pad_down("heat") > 0.5
-		if heat_on and not S.heat then snd("laser_start_1", 0.9) end
+		if heat_on and S.falls(h) then heat_on = false end
+		if heat_on and not S.heat then snd("laser_start_1", 0.9) S.wreck.run = (S.wreck.run or 0) + 1 end
 		if not heat_on and S.heat then snd("sentry_light_blast_loop_end", 0.8) end
 		S.heat = heat_on
 		if not heat_on then
@@ -3261,25 +3287,21 @@ for _, b in ipairs(BINDS) do
 		function() S.rebind = {id = b[1], t = S.time} end)
 end
 local function looks()
-	Poses.choose(C.fly_pose, C.idle_pose)
+	Poses.choose(C.fly_pose, (C.idle_pose or 1) == 1 and 4 or C.idle_pose)
 	S.pose_state, S.mood_now = nil, nil
 end
 looks()
 S.MOOD_S, S.BADLY = 10, 0.35
-S.foes = careful("PED::COUNT_PEDS_IN_COMBAT_WITH_TARGET", "h->i32")
 function S.mood(h)
-	if S.heat or Moves.now and Moves.now.spec ~= Moves.CHARGE then S.fight_t, S.struck_t = S.time, S.time end
-	if S.dash or Carry.move() then S.fight_t = S.time end
+	if S.heat or Moves.now and Moves.now.spec ~= Moves.CHARGE then S.struck_t = S.time end
 	if not ready("mood", 0.25) then return end
-	local hunted = (S.stars(h) or 0) >= 4
-	if hunted or (S.foes(h) or 0) > 0 then S.fight_t = S.time end
 	local hp, full = nat("ENTITY::GET_ENTITY_HEALTH", "h->i32", h) or 0, S.full_hp(h) or 0
 	if hp > 0 and hp < full * S.BADLY then S.bad_t = S.time end
-	local want = S.time - (S.bad_t or -99) < S.MOOD_S and 9 or S.time - (S.fight_t or -99) < S.MOOD_S and (hunted and 7 or 4) or 1
-	if want == (S.mood_now or 1) then return end
+	local want = S.time - (S.bad_t or -99) < S.MOOD_S and 9 or (S.stars(h) or 0) >= 4 and 7 or 4
+	if want == (S.mood_now or 4) then return end
 	S.mood_now = want
 	Poses.choose(C.fly_pose, want)
-	vise.log("superman: levitates " .. (want == 9 and "badly hurt" or want == 4 and "ready to fight" or want == 7 and "hunted, 4 stars or more" or "relaxed"))
+	vise.log("superman: levitates " .. (want == 9 and "badly hurt" or want == 7 and "hunted, 4 stars or more" or "ready to fight"))
 	local now = S.pose_state
 	if now == "hover" or now == "move" then S.pose_state = nil set_pose(now, 0.6) end
 end

@@ -562,7 +562,7 @@ local function draw_caller(p, now)
 	if not x then return end
 	local w, h = picture()
 	local e, beat = eyes(p), now % 640
-	local tall = 0.052 + 0.03 * max(0, 1 - (e and dist(e, at) or 60) / 60)
+	local tall = 0.026 + 0.015 * max(0, 1 - (e and dist(e, at) or 60) / 60)
 	local half = tall * ((w and h and w > 0) and h / w or 0.5625) / 2
 	for side = 0, 1 do
 		local t = TEX[(side == 0) == (beat < 320) and "target_red" or "target_blue"]
@@ -576,11 +576,12 @@ local function draw_lock(p, target, lock)
 	sprite(lock and "target_red" or "target_yellow", x, y, 0.055 * max(0.3, min(1, 1 - (e and dist(e, target) or 25) / 50)), 1)
 end
 local tgt_was
-local function draw_mark(p, target, kind, now)
-	local w, h = picture()
-	local want = kind > 0 and kind + 4 * floor(((w and h and h > 0) and w / h or 1.7778) * 10000 + 0.5) or 0
+local function draw_marks(p, target, kind, gone, now)
+	local want = kind + (gone and 0 or 4)
 	if want ~= tgt_was then pcall(N, "DECORATOR::DECOR_SET_INT", p, KEY.sm_tgt, want) tgt_was = want end
-	if kind > 0 and get(p, "sm_beam") // 2 % 2 == 0 then draw_lock(p, live(p) or follow(target, now), kind == 1) end
+	if get(p, "sm_beam") // 2 % 2 == 1 then return end
+	if kind > 0 then draw_lock(p, live(p) or follow(target, now), kind == 1) end
+	if not gone then draw_caller(p, now) end
 end
 local HAIR = {"hair_red", "hair_yellow", "hair_blue", "hair_white"}
 local hair_a = 0.59
@@ -617,7 +618,7 @@ local function draw_beams(p, f, target, now)
 	shot.grown = level > 0 and min(level, (shot.grown or 0) + min(0.1, (now - (shot.at or now)) / 1000)) or 0
 	shot.at = now
 	local grown = shot.grown * shot.grown * (3 - 2 * shot.grown)
-	if get(p, "sm_beam") % 2 == 1 and grown == 0 then return end
+	if get(p, "sm_beam") % 2 == 1 then return end
 	if shot.since and target then
 		local big = bit(shot.f, B.BIG)
 		local age = now - shot.since
@@ -792,8 +793,7 @@ vh.on_frame(function()
 	draw_beams(p, f, target, now)
 	local gone = away(now, get(p, "sm_pad"), open)
 	local lock, look = bit(f, B.LOCK) and not gone, bit(f, B.LOOK) and not gone
-	draw_mark(p, target, target and (lock and 1 or look and not bit(f, B.AIM) and 2) or 0, now)
-	if not gone then draw_caller(p, now) end
+	draw_marks(p, target, target and (lock and 1 or look and not bit(f, B.AIM) and 2) or 0, gone, now)
 	late[#late + 1], rec = rec, nil
 	while #late > max(0, min(3, get(p, "sm_laser") // 100 % 100)) + 1 do table.remove(late, 1) end
 	for _, d in ipairs(late[1]) do d[1](table.unpack(d, 2)) end

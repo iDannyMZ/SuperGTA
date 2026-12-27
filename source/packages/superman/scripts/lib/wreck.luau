@@ -7,7 +7,7 @@ local KIND = {
 	cut = {0, 0, false, 0},
 }
 local BLOW = {window = 1, lamp = 1, rotor = 1, prop = 1, door = 2, lid = 2, bumper = 2, tyre = 3}
-local HOLD = 2
+local HOLD, SLICED = 2, 3
 local WIDE = 3
 local SEVERE = "EngineSevereDamageThreshold"
 local ROTORS, ROTOR_OFF = 0x978A90CC, 0x4B023845
@@ -514,9 +514,10 @@ function Wreck.stop() for key in pairs(trying) do vise.storage.set(key, "ok") en
 		if o.nat("ENTITY::IS_ENTITY_DEAD", "h->b", e) == true then return end
 		local C, t = car(e), o.now()
 		if t - C.beam > 1.5 then o.snd("laser_cut_metal", 1.8, at) Wreck.calm(e, true) end
-		C.held = t - C.beam < 0.25 and (C.held or 0) + dt or 0
-		C.beam = t
-		if C.held >= HOLD then vise.log("superman: the beam stayed on it: it blows up") return explode(e) end
+		local gap = t - C.beam
+		C.held = C.run == Wreck.run and gap < (slice and 1.5 or 0.25) and (C.held or 0) + math.max(gap, dt) or 0
+		C.beam, C.run = t, Wreck.run
+		if C.held >= (slice and SLICED or HOLD) then vise.log("superman: the beam stayed on it: it blows up") return explode(e) end
 		local q, s, best = o.offset(e, at), nil, 1
 		local function nearest() for _, list in ipairs(slice and {C.spots, C.cuts} or {C.spots}) do
 			for _, x in ipairs(list) do
