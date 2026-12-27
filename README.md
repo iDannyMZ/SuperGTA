@@ -34,7 +34,7 @@ This is also how you update from an older version.
 3. Double click **INSTALL.cmd** and press Enter when it has found your game.
 4. Start the game. The menu opens by itself the first time, later with **M**. Choose **Powers**.
 
-The installer finds the folder of the program that runs your game (VODKA, larp-more-better and others), installs [VISE](https://github.com/letilav0/VISE/releases) 1.1.0 if you have none or an older one, and checks every file. Your settings and your other mods stay. ViceHook is not needed.
+The installer finds the folder of the program that runs your game (VODKA, larp-more-better and others), installs [VISE](https://github.com/letilav0/VISE/releases) 0.9.10 if you have none or an older one, and checks every file. Your settings and your other mods stay. ViceHook is not needed.
 
 Installing by hand is described in the README.txt of the download. The mod was tried in the game with VODKA only: if you use larp-more-better, please report how it goes.
 
