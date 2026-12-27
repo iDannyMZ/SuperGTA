@@ -1,6 +1,6 @@
 --!nocheck
 local D = {}
-D.NAME, D.VERSION, D.AUTHOR = "SuperGTA", "v1.2.8", "DannyMZ"
+D.NAME, D.VERSION, D.AUTHOR = "SuperGTA", "v1.2.9", "DannyMZ"
 D.PUBLIC = true
 D.ROWS = 12
 D.UNITS, D.SPEED = {"mph", "km/h"}, {2.23694, 3.6}

@@ -1,11 +1,11 @@
-# Installs (or with -Remove takes out) SuperGTA v1.2.8 by DannyMZ. INSTALL.cmd and REMOVE.cmd start it; you can read here all it does.
+# Installs (or with -Remove takes out) SuperGTA v1.2.9 by DannyMZ. INSTALL.cmd and REMOVE.cmd start it; you can read here all it does.
 # It goes on the internet for nothing, needs no administrator, and changes nothing outside the folder of the program that runs the game.
 #   -Folder  that folder, or a program in it (without: it is looked for)     -Yes  ask nothing (for tests)
 param([string]$Folder = '', [switch]$Remove, [switch]$Yes)
 Set-StrictMode -Version 2
 $ErrorActionPreference = 'Stop'
 $here = Split-Path -Parent $PSScriptRoot
-$needVise = [version]'0.9.10'
+$needVise = [version]'1.1.0'
 # what the mod is made of, and what versions up to 1.1.0 left in other places
 $ours = 'packages\superman', 'mods\stream\superman'
 $older = 'mods\scripts\superman_pose', 'plugins\scripts\superman_pose'
@@ -143,6 +143,24 @@ function Set-ViseIni([string]$dir) {  # the two lines of vise.ini with which not
     Say 'Turned VISE''s overlay on in vise.ini (the old file is vise.ini.before-superman).'
 }
 
+# ---- ViceHook itself, which versions up to 1.1.0 asked for. The mod's plugins then run on that one instead of VISE's: slower, and the menu is in a window over the game
+function Set-OldViceHook([string]$dir) {
+    $m = "$dir\mods"
+    if (-not (Test-File "$m\ViceHook.dll")) { return }
+    # (does anything there still need it? Other plugins, and mods written in Lua)
+    $others = @(Get-ChildItem -LiteralPath $m -File | Where-Object { $_.Name -match '\.(asi|dll|lua|js|luau)$' -and $_.Name -notmatch '^(ViceHook\.dll|ViceLua\.asi)$' }) + @(Get-ChildItem -LiteralPath "$m\scripts" -ErrorAction SilentlyContinue)
+    if (-not $others.Count) {
+        Say 'ViceHook is still in the folder mods, and no mod there uses it any more. SuperGTA does not need it: with it the game runs slower' 'White'
+        Say 'and the menu can stay invisible.' 'White'
+        if ((Ask 'Switch ViceHook off? (it only gets another name) Enter = yes, N = no' 'y') -match '^n') { return }
+        foreach ($f in 'ViceHook.dll', 'ViceLua.asi') { if (Test-File "$m\$f") { Move-Item -LiteralPath "$m\$f" "$m\$f.off" -Force } }
+        Say 'ViceHook is off (mods\ViceHook.dll.off).' 'Green'
+        return
+    }
+    Say 'ViceHook is in the folder mods for your other mods, so it stays. If you do not see the menu of SuperGTA, write these two lines into' 'Yellow'
+    Say 'mods\ViceHook.ini:  [overlay]  and below it  in_frame=1' 'Yellow'
+}
+
 # ---- the mod's files
 function Get-Parts([string]$dir) {  # everything of any version of the mod that is in DIR
     $all = @($ours + $older | ForEach-Object { "$dir\$_" })
@@ -197,7 +215,7 @@ function Install-Mod([string]$dir) {
 
 # ---- start
 Write-Host ''
-Say 'SuperGTA v1.2.8 by DannyMZ' 'Cyan'
+Say 'SuperGTA v1.2.9 by DannyMZ' 'Cyan'
 Write-Host ''
 try {
     if (-not $Remove -and -not ((Test-Dir "$here\packages\superman") -and (Test-Dir "$here\mods\stream\superman"))) { Stop-Here "The mod's folders are not beside INSTALL.cmd. Unpack the whole download (right click on it, Extract all), then start INSTALL.cmd in the new folder." }
@@ -228,6 +246,7 @@ try {
     Say 'Copying the mod ...'
     Install-Mod $dir
     Set-ViseIni $dir
+    Set-OldViceHook $dir
     Write-Host ''
     Say 'DONE. SuperGTA is installed.' 'Green'
     Say 'Start the game as always. The menu opens by itself the first time, later with M. Choose "Powers" in it.' 'White'
