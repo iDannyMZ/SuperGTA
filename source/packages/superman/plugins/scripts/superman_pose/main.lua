@@ -427,6 +427,7 @@ local function beam(a, b, r, outer, core, s, now, centre, cap, out)
 			if screen(m) then see = m else out = m end
 		end
 		local x, y = screen(see)
+		if not x then return end
 		if ax then b, bx, by = see, x + (x - ax) * 0.03, y + (y - ay) * 0.03
 		else a, ax, ay = see, x + (x - bx) * 0.03, y + (y - by) * 0.03 end
 	end

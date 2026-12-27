@@ -120,6 +120,21 @@ function FlightFx.land(pos, strength)
 	end
 	return tier
 end
+function FlightFx.barrier(p, d, k, v)
+	local l = math.sqrt(d[1] * d[1] + d[2] * d[2])
+	local s = l > 0.01 and {d[2] / l, -d[1] / l, 0} or {1, 0, 0}
+	local u = {s[2] * d[3], -s[1] * d[3], s[1] * d[2] - s[2] * d[1]}
+	for i = 0, math.floor(2 * k + 0.01) do
+		local far, r, n = 16 + (0.42 + 0.08 * i) * v, 5 + 4 * k + 1.5 * i, 20 + math.floor(6 * k)
+		vise.timer.after(1 + 60 * i, function()
+			for j = 1, n do
+				local a = j * 2 * math.pi / n
+				local x, y = math.cos(a) * r, math.sin(a) * r
+				Fx.once("exp_core", "exp_extinguisher_powder", {p[1] + d[1] * far + s[1] * x + u[1] * y, p[2] + d[2] * far + s[2] * x + u[2] * y, p[3] + d[3] * far + u[3] * y}, 0.8 + 0.3 * k, nil, 0.16 + 0.14 * k)
+			end
+		end)
+	end
+end
 function FlightFx.stop_all()
 	end_kick()
 	wake = nil

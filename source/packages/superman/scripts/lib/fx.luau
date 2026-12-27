@@ -34,10 +34,11 @@ local function rot_of(dir)
 	return math.atan2(dir[3], hl), 0, math.atan2(-dir[1], dir[2])
 end
 function Fx.stand(n) return {math.acos(math.clamp(n[3], -1, 1)), 0, math.atan2(n[1], -n[2])} end
-function Fx.once(asset, effect, p, scale, dir)
+function Fx.once(asset, effect, p, scale, dir, alpha)
 	if not ready(asset) then return end
 	call("GRAPHICS::USE_PARTICLE_FX_ASSET", "i32->", h32(asset))
 	local rx, ry, rz = rot_of(dir)
+	if alpha then call("GRAPHICS::SET_PARTICLE_FX_NON_LOOPED_ALPHA", "f32->", alpha) end
 	call("GRAPHICS::_TRIGGER_PARTICLE_FX_NON_LOOPED_AT_COORD", "i32,v3,v3,f32,b,b,b,b,i32->i32", h32(effect),
 		p[1], p[2], p[3], rx, ry, rz, scale or 1.0, false, false, false, true, 0)
 end

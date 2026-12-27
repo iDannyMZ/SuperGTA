@@ -30,12 +30,12 @@ local function ground_fx(at, size, wet)
 	if size >= 2 then NibFx.play("rock_explode", g, 1) end
 end
 local DEFAULTS = {
-	powers = false, invincible = true, super_hp = false, hp_bar = true, army = true, chatter = true, destruction = true, hud = true, crosshair = true, pose = true,
+	powers = false, invincible = true, super_hp = false, no_knock = true, hp_bar = true, army = true, chatter = true, destruction = true, hud = true, crosshair = true, pose = true,
 	speed = 25, fast_speed = 85, hyper_speed = 220, up_speed = 18, volume = 0.85, laser = 1, fov = 60,
 	punch_force = 150, car_force = 600, throw_speed = 70, explosion = 0, big_explosion = 0,
 	solid = true, fly_pose = 3, super_speed = true, run_speed = 25, units = 1, dial_x = 98, dial_y = 98, dial_size = 100, hp_x = 22, hp_y = 98, hair_color = 2, calls = true, cfg_ver = 8,
 	auto_menu = false,
-	laser_range = 10000, vehicle = 1,
+	laser_range = 10000, vehicle = 1, blast_force = 50, cam_lock = 1, stages = 5, sonic = true,
 	heat_mode = 1, target_who = 1, target_by = 1, auto_lock = 1, language = 1,
 }
 DEFAULTS.hud = false
@@ -301,7 +301,8 @@ do
 		if S.ray_ok == nil then
 			local at = S.me_at
 			local g = at and ground_z(at)
-			if not g or at[3] - g > 250 then return nil end
+			if not g and not S.flying then return nil end
+			if not g or at[3] - g > 250 then return cast(a, b, me, skip, hits) end
 			local t0 = now_ms()
 			local p, n = cast({at[1], at[2], at[3] + 0.5}, {at[1], at[2], at[3] - 300}, me)
 			S.ray_ok = p ~= nil
@@ -539,6 +540,23 @@ function S.toughen(h, on, dt)
 		hp = nat("ENTITY::GET_ENTITY_HEALTH", "h->i32", h) or hp
 	end
 	p.hp = hp
+end
+S.bloody, S.on_task = careful("PED::_IS_BLOODY", "h->b"), careful("TASK::GET_IS_TASK_ACTIVE", "h,i32->b")
+S.on_car = careful("PED::IS_PED_ON_VEHICLE", "h,b->b")
+function S.steadfast(h)
+	if not C.no_knock then return end
+	local blood = S.bloody(h) == true
+	if blood then nat("PED::CLEAR_PED_BLOOD_DAMAGE", "h->", h) end
+	if blood or S.reserve and S.reserve.t == S.time then S.felt = S.time end
+	if S.steered then S.steer_t = S.time end
+	if S.gun or S.flying or S.coast or S.tumble or S.sprint or S.dash or S.charge or Moves.now or Carry.held then return end
+	local shoved = false
+	if S.felt and S.time - S.felt < 6 and S.time - (S.steer_t or 0) > 1 and S.on_car(h, false) ~= true then
+		local x, y = nat("ENTITY::GET_ENTITY_VELOCITY", "h,i32->v3", h, -1)
+		shoved = x ~= nil and x * x + y * y > 0.1
+	end
+	if S.on_task(h, 139) == true or S.on_task(h, 288) == true
+		or shoved or S.felt and S.time - S.felt < 0.12 and not S.steered then S.wake_hard(h, false, false) end
 end
 function S.guarded() return C.invincible or (S.tumble or S.coast or Carry.under_car()) and true or false end
 function S.hurt(h, v, t)
@@ -1680,7 +1698,7 @@ function S.blast_wave(p, met)
 			local way = norm(add(norm({off[1], off[2], 0}), {0, 0, 0.35}))
 			if v.car then
 				explode_car(e)
-				Carry.launch(e, S.ped, way, 36, function() end, true)
+				Carry.launch(e, S.ped, way, 36 * C.blast_force / 100, function() end, true)
 			else hit(e, way, 2, nil, nil, nil, true) end
 		end
 	end
@@ -1831,7 +1849,7 @@ local function heat_vision(h, dt)
 			if C.destruction then boom(target, C.explosion, len(sub(target, S.me_at or target)) < 9 + 6 * lv and 0.05 or 0.7 + 0.8 * lv, true, 0) end
 			if car then
 				explode_car(ent)
-				Carry.launch(ent, S.ped, norm(sub(target, c)), 36 + 24 * lv, function() end, true)
+				Carry.launch(ent, S.ped, norm(sub(target, c)), (36 + 24 * lv) * C.blast_force / 100, function() end, true)
 				snd(pick({"hPunch_1", "hPunch_2"}), 1, target)
 			elseif ent then hit(ent, norm(sub(target, c)), 1.6 + 0.6 * lv, nil, nil, nil, true) end
 			if lv > 0 then S.blast_wave(target, ent) end
@@ -2305,6 +2323,7 @@ local function flight(h, dt)
 	local function spared(e) return go and go.e == e or S.time < (S.left_t or 0) and S.left == e end
 	if S.dash and not S.dash.v then Moves.reach.forget() end
 	local ahead = f > 0.2 and not S.boost
+	S.GEARS = clamp(C.stages, 3, 5)
 	if S.fast_tap then
 		if C.fly_pose == 1 and S.rushed and S.gear < S.GEARS and S.time - S.rush_t >= LAUNCH_S then S.rush_t = S.time end
 		S.gear, S.gear_wait = min(S.gear + 1, S.GEARS), S.time + 1
@@ -2320,6 +2339,9 @@ local function flight(h, dt)
 		snd("sonic_boom_v2", 1.2)
 	end
 	if not fast or S.gear < 2 then S.hyper = false end
+	local stage = S.hyper and S.gear or fast and S.rushed and 1 or 0
+	if stage > (S.boomed or 0) and C.sonic and not go and not Carry.held then FlightFx.barrier(S.pos, dir, (stage - 1) / (S.GEARS - 1), len(S.vel)) end
+	S.boomed = stage
 	local speed = launching and (S.rushed and S.reached or smooth and C.speed + max(0, C.fast_speed - C.speed) * 0.3 or C.speed * 0.6) or S.hyper and C.hyper_speed + max(0, S.TOP - C.hyper_speed) * (S.gear - 2) / (S.GEARS - 2) or (fast and C.fast_speed or C.speed)
 	if not launching then S.reached = speed end
 	local want, there
@@ -2421,15 +2443,19 @@ local function flight(h, dt)
 		local p, _, _, back = S.cast(nextp, {nextp[1], nextp[2], g + 1}, h, {Anchor.object() or false, Carry.held and Carry.held.e or false}, 81)
 		if p and not back then g = nil end
 	end
+	if g and vert < 0 and not (go or fast or deep or S.boost) then
+		local soft = 1.6 + 2.2 * max(0, nextp[3] - 1 - g)
+		if S.vel[3] < -soft then S.vel[3], nextp[3] = -soft, max(nextp[3], S.pos[3] - soft * dt) end
+	end
 	local along = sqrt(S.vel[1] ^ 2 + S.vel[2] ^ 2)
 	local down = (vert < 0 and along < 8) or (S.vel[3] < -14 and -S.vel[3] > spd * 0.8)
-	if g and down and not deep and S.vel[3] < -0.05 and nextp[3] - g < 1.1 and not S.dash then
+	if g and down and not deep and S.vel[3] < -0.05 and nextp[3] - g < (S.vel[3] > -4 and 1.03 or 1.1) and not S.dash then
 		S.pos = {nextp[1], nextp[2], g + 1.0}
 		if S.anchored then Anchor.stop(h) S.anchored = false end
 		nat("ENTITY::SET_ENTITY_COORDS_NO_OFFSET", "h,v3,b,b,b,f32->", h, S.pos[1], S.pos[2], S.pos[3], false, false, false, 0.0)
 		local hard = S.vel[3] < -14 and g ~= deck
 		local impact = -S.vel[3]
-		if not hard then snd(S.vel[3] < -7 and "jump_exp" or "bPunch_2", S.vel[3] < -7 and 0.5 or 0.9, S.pos) end
+		if not hard then snd(S.vel[3] < -7 and "jump_exp" or "bPunch_2", S.vel[3] < -7 and 0.5 or S.vel[3] < -4 and 0.9 or 0.3, S.pos) end
 		S.vel = {S.vel[1] * 0.3, S.vel[2] * 0.3, 0}
 		land(h, hard, impact)
 		return spd
@@ -2588,6 +2614,7 @@ local function flight(h, dt)
 		roll_to = smooth and clamp(sd * 0.4 - S.turning * 0.7, -1.35, 1.35) or clamp(-turn / dt * 0.45, -1.2, 1.2)
 	else
 		pitch_to, roll_to = clamp(math.asin(clamp((thrown or dir)[3], -1, 1)), -80 * RAD, 80 * RAD), state == "launch" and S.rushed and S.roll or 0
+		if C.cam_lock == 2 and state ~= "launch" and not thrown and not (Carry.held and not Carry.held.ped) then pitch_to = S.heat and pitch_to - clamp(pitch_to, -45 * RAD, 45 * RAD) or 0 end
 	end
 	Carry.leans = C.pose and (thrown or Carry.held and not Carry.held.ped) and true or false
 	if smooth and not Carry.leans then
@@ -3166,6 +3193,7 @@ vise.on_tick(function(dt)
 		end
 		loop("laser", heat_on or (S.beam ~= nil and not S.hand), 0.9, nil, "laserLoop1")
 		S.steered = key(K.w) or key(K.a) or key(K.s) or key(K.d) or abs(pad_axis("LX")) + abs(pad_axis("LY")) > 0.2
+		S.steadfast(h)
 		if heat_on then heat_vision(h, dt) else burn_at(nil) end
 		S.face(h, heat_on and S.aim or nil, dt)
 		S.stand(h, dt)

@@ -6,6 +6,8 @@ A superhero mod for Grand Theft Auto VI. Single player only. (Up to version 1.1.
 
 **[Support my work on Ko-fi](https://ko-fi.com/dannymz)**. The mod is free, tips help me keep making it.
 
+Thank you to the supporters on Ko-fi: **Willy Tha Pooh**, **tongtong525**
+
 ![The menu](screenshots/menu.png)
 
 ## What you can do

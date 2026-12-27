@@ -1,8 +1,9 @@
 --!nocheck
 local D = {}
-D.NAME, D.VERSION, D.AUTHOR = "SuperGTA", "v1.2.12", "DannyMZ"
+D.NAME, D.VERSION, D.AUTHOR = "SuperGTA", "v1.2.13", "DannyMZ"
 D.PUBLIC = true
 D.ROWS = 12
+D.THANKS = {"Willy Tha Pooh", "tongtong525"}
 D.UNITS, D.SPEED = {"mph", "km/h"}, {2.23694, 3.6}
 D.SUPER = 10000
 D.LANGS = {"Automatic", "English", "Spanish", "Portuguese", "French", "German", "Italian", "Polish", "Russian", "Turkish", "Japanese", "Korean",
@@ -73,10 +74,12 @@ D.PAGES = {
 		{"p_keys", "Keys", "page", about = "See and change every key"},
 		{"p_pad", "Controller", "page", about = "See and change every controller button"},
 		{"language", "Language", "choice", options = D.LANGS, about = "Automatic: the language of this device"},
+		{"p_credits", "Credits", "page", about = "Thank you to everyone who supports SuperGTA"},
 	}},
 	{id = "p_abil", title = "HEALTH AND ABILITIES", rows = {
 		{"invincible", "Invincible", "toggle", about = "Nothing hurts him. Turns Super HP off"},
 		{"super_hp", "Super HP", "toggle", about = "10,000 health, but he can die. Heals slowly after 30 seconds without a hit. Turns Invincible off"},
+		{"no_knock", "No knockback", "toggle", about = "Punches and bullets don't make him stagger or bleed"},
 		{"hp_bar", "HP bar", "toggle", about = "Shows how much health is left while Super HP is on"},
 		{"hp_x", "HP bar: left / right", "num", min = 0, max = 100, step = 1, about = "0 is the left edge, 100 the right one"},
 		{"hp_y", "HP bar: up / down", "num", min = 0, max = 100, step = 1, about = "0 is the top edge, 100 the bottom one"},
@@ -87,9 +90,12 @@ D.PAGES = {
 	{id = "p_flight", title = "FLIGHT", rows = {
 		{"speed", "Levitating speed", "num", min = 10, max = 60, step = 5, speed = true, about = "Slow flight, before the Fast key is pressed"},
 		{"fast_speed", "Fast speed", "num", min = 40, max = 200, step = 5, speed = true, about = "After one press of the Fast key"},
-		{"hyper_speed", "Hyper speed", "num", min = 100, max = 500, step = 20, speed = true, about = "After two presses of the Fast key. Three more: 1200 mph"},
+		{"hyper_speed", "Hyper speed", "num", min = 100, max = 500, step = 20, speed = true, about = "After two presses of the Fast key. The last stage is 1200 mph"},
+		{"stages", "Speed stages", "num", min = 3, max = 5, step = 1, about = "How many presses of the Fast key take him to 1200 mph"},
 		{"up_speed", "Climb speed", "num", min = 5, max = 60, step = 1, speed = true, about = "Straight up and down"},
+		{"cam_lock", "Camera lock", "choice", options = {"Manual", "Automatic"}, about = "In the air. Manual: his body tilts with the view. Automatic: he stays upright"},
 		{"solid", "Walls stop him", "toggle", about = "Off: he flies through buildings"},
+		{"sonic", "Sonic boom", "toggle", about = "A ring of mist ahead of him at every speed stage"},
 		{"fly_pose", "Fast flight pose", "choice", options = D.FLY, about = "How he holds himself in fast flight"},
 	}},
 	{id = "p_combat", title = "COMBAT", rows = {
@@ -107,6 +113,7 @@ D.PAGES = {
 	}},
 	{id = "p_heat", title = "LASER", rows = {
 		{"laser_range", "Laser range", "num", min = 500, max = 10000, step = 500, about = "How far the beam reaches, in metres"},
+		{"blast_force", "Blast force: cars", "num", min = 0, max = 200, step = 10, about = "How far the Blast laser throws a car, in percent"},
 	}},
 	{id = "p_screen", title = "CAMERA, SCREEN AND SOUND", rows = {
 		{"fov", "Field of view", "num", min = 50, max = 100, step = 1, about = "Higher shows more around him. The game's own is 50"},
@@ -122,6 +129,7 @@ D.PAGES = {
 	}},
 	{id = "p_keys", title = "KEYS", rows = {}},
 	{id = "p_pad", title = "CONTROLLER", rows = {}},
+	{id = "p_credits", title = "CREDITS", rows = {}},
 }
 local place = {}
 for i, p in ipairs(D.PAGES) do place[p.id] = i end
@@ -131,6 +139,9 @@ for id, what in pairs({p_abil = "ability", p_flight = "flight", p_combat = "comb
 	}) do
 	table.insert(D.PAGES[place[id]].rows, {"reset_tab", "Reset " .. what .. " settings", "act", about = "This page only: back to how the mod came"})
 end
+local thanks = D.PAGES[place.p_credits].rows
+for i, name in ipairs(D.THANKS) do thanks[i] = {"thanks_" .. i, name, "info", about = "Thank you for supporting SuperGTA on Ko-fi!"} end
+table.insert(thanks, {"kofi", "ko-fi.com/dannymz", "info", about = "Do you like the mod? You can support it here"})
 local keys = D.PAGES[place.p_keys].rows
 for _, b in ipairs(D.BINDS) do table.insert(keys, {"key_" .. b[1], b[2], "key", key = b[1]}) end
 table.insert(keys, {"keys_only", "Play without mouse buttons", "act", about = "Punch and throw become T, grab Y and lock on 0"})

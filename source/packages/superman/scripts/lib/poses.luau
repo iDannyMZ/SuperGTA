@@ -8,9 +8,10 @@ local BONES = {
 }
 local function own(name) return {"superman_" .. name, "superman_" .. name} end
 local LOOP = 0.96
+local LOOSE = {skel_l_clavicle = {1.4, 0, 6.9}, skel_r_clavicle = {-1.4, 0, -6.9}}
 local STATES = {
-	hover = {clip = own("hover"), rate = LOOP, blend_in = 0.35, blend_out = 0.35, bones = {}},
-	move = {clip = own("hover"), rate = LOOP, blend_in = 0.35, blend_out = 0.35, bones = {}},
+	hover = {clip = own("hover"), rate = LOOP, blend_in = 0.35, blend_out = 0.35, bones = LOOSE},
+	move = {clip = own("hover"), rate = LOOP, blend_in = 0.35, blend_out = 0.35, bones = LOOSE},
 	launch = {clip = own("launch"), once = true, blend_in = 0.10, blend_out = 0.12, bones = {}},
 	fast = {clip = own("fly3"), flat = true, rate = LOOP, blend_in = 0.14, blend_out = 0.12, bones = {}},
 	hyper = {clip = own("fly3"), flat = true, rate = LOOP, blend_in = 0.14, blend_out = 0.12, bones = {}},
@@ -46,7 +47,7 @@ local STATES = {
 	run = {clip = own("run"), blend_in = 0.15, blend_out = 0.2, bones = {}},
 }
 for i, way in ipairs({"fwd_0", "fwd_-45", "fwd_-90", "bwd_-135", "bwd_180", "bwd_135", "fwd_90", "fwd_45"}) do
-	for more, d in pairs({[""] = {"move", 1.15}, ["+"] = {"move_fast", 1.7}}) do
+	for more, d in pairs({[""] = {"move", 0.85}, ["+"] = {"move_fast", 1.3}}) do
 		STATES["walk_" .. i - 1 .. more] = {clip = {"gameplay@melee@loco@male_character@jason@strafe@normal@unarmed@" .. d[1] .. "@stance_left_wide", "move_" .. way},
 			rate = d[2], legs = true, blend_in = 0.25, blend_out = 0.25, bones = {}}
 	end

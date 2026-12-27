@@ -14,7 +14,7 @@ end
 local function set(ped, name, v) pcall(vise.native.call, "DECORATOR::DECOR_SET_INT", "h,i32,i32->b", ped, H[name], v) end
 local SAVED = {}
 for _, p in ipairs(Def.PAGES) do
-	for _, r in ipairs(p.rows) do if r[3] ~= "page" and r[3] ~= "act" and r[1] ~= "powers" then table.insert(SAVED, r) end end
+	for _, r in ipairs(p.rows) do if r[3] ~= "page" and r[3] ~= "act" and r[3] ~= "info" and r[1] ~= "powers" then table.insert(SAVED, r) end end
 end
 local function clean(row, v)
 	local kind = row[3]
