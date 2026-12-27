@@ -1,11 +1,13 @@
-# Installs (or with -Remove takes out) SuperGTA v1.2.11 by DannyMZ. INSTALL.cmd and REMOVE.cmd start it; you can read here all it does.
+# Installs (or with -Remove takes out) SuperGTA v1.2.12 by DannyMZ. INSTALL.cmd and REMOVE.cmd start it; you can read here all it does.
 # It goes on the internet for nothing, needs no administrator, and changes nothing outside the folder of the program that runs the game.
 #   -Folder  that folder, or a program in it (without: it is looked for)     -Yes  ask nothing (for tests)
 param([string]$Folder = '', [switch]$Remove, [switch]$Yes)
 Set-StrictMode -Version 2
 $ErrorActionPreference = 'Stop'
 $here = Split-Path -Parent $PSScriptRoot
-$needVise = [version]'0.9.10'
+$needVise = [version]'1.1.0'
+$withVise = Test-Path "$PSScriptRoot\VISE-Runner-Bundle-*.zip"
+if (-not $withVise) { $needVise = [version]'0.9.10' }  # the download without VISE takes every one the mod works with
 # what the mod is made of, and what versions up to 1.1.0 left in other places
 $ours = 'packages\superman', 'mods\stream\superman'
 $older = 'mods\scripts\superman_pose', 'plugins\scripts\superman_pose'
@@ -215,7 +217,7 @@ function Install-Mod([string]$dir) {
 
 # ---- start
 Write-Host ''
-Say 'SuperGTA v1.2.11 by DannyMZ' 'Cyan'
+Say 'SuperGTA v1.2.12 by DannyMZ' 'Cyan'
 Write-Host ''
 try {
     if (-not $Remove -and -not ((Test-Dir "$here\packages\superman") -and (Test-Dir "$here\mods\stream\superman"))) { Stop-Here "The mod's folders are not beside INSTALL.cmd. Unpack the whole download (right click on it, Extract all), then start INSTALL.cmd in the new folder." }
@@ -239,6 +241,7 @@ try {
     if ($off) { Stop-Here "VISE is there but switched off ($off). Switch it on in your launcher (VODKA: Mods, VISE), then start this again.`nNothing was changed." }
     $why = Test-Vise $dir
     if ($why) {
+        if (-not $withVise) { Stop-Here "$($why.Substring(0, 1).ToUpper() + $why.Substring(1)). This download comes without it.`nGet the newest VISE-Runner-Bundle (windows-x64) from https://github.com/letilav0/VISE/releases, unpack it`nand start its Install-VISE.cmd. Then start this again. Nothing was changed." }
         Say "$($why.Substring(0, 1).ToUpper() + $why.Substring(1)). Installing VISE $needVise ..."
         Install-Vise $dir
         Say 'VISE is in.' 'Green'
