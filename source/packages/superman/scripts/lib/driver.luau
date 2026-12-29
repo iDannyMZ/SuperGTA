@@ -266,6 +266,33 @@ function Driver.start(ped, car, mode, place)
 	if not Driver.halt(car) and not halt then halt = {car = car, v = {0, 0, 0}, t = 3, air = aloft(car)} freeze(car, true) end
 	return true
 end
+Driver.pilot = driver_of
+function Driver.glass(ped, car, who)
+	local at, me = coords(who), coords(ped)
+	if not at or me and dist(at, me) > 2.5 then at = me end
+	for _, i in ipairs({0, 1, 6}) do smash(car, i) end
+	fx.once("ent_core", "ent_dst_glass_gen", at, 1.2)
+	fx.snd("hPunch_1", 1, at)
+	return true
+end
+function Driver.out(ped, car, who)
+	local at = coords(who)
+	if not at or not Carry.grab(ped, who) then return false end
+	gone = who
+	local x, y, z = nat("ENTITY::GET_OFFSET_FROM_ENTITY_GIVEN_WORLD_COORDS", "h,v3->v3", ped, at[1], at[2], at[3])
+	local k = x and math.min(1, 1.6 / math.max(math.sqrt(x * x + y * y + z * z), 1e-3))
+	if x then Carry.held.sent = {x * k, y * k, z * k} end
+	nat("ENTITY::SET_ENTITY_NO_COLLISION_ENTITY", "h,h,b->", who, car, true)
+	engine(car, false, true, true)
+	vise.log("superman: has the pilot out")
+	return true
+end
+function Driver.tip(_, _, tip)
+	local H = Carry.held
+	if not H then return end
+	if H.tip and H.tip < -1 and not tip then H.pitch += 2 * Carry.half_turn end
+	H.tip = tip
+end
 function Driver.busy() return J ~= nil end
 function Driver.side(car) if car then return exists(car) and left_of(car) or nil end return J and J.left end
 function Driver.cancel()

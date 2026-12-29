@@ -72,6 +72,7 @@ function Fx.line_set(id, p, ry, rz, scale, spread)
 	Fx.scale(id, scale)
 	Fx.evo(id, h32("spread"), spread)
 end
+function Fx.clear(p, r) call("GRAPHICS::REMOVE_PARTICLE_FX_IN_RANGE", "v3,f32->", p[1], p[2], p[3], r) end
 function Fx.stop(id) if id then call("GRAPHICS::STOP_PARTICLE_FX_LOOPED", "i32->", id) end end
 function Fx.colour(id, c) if id then call("GRAPHICS::SET_PARTICLE_FX_LOOPED_COLOUR", "i32,f32,f32,f32->", id, c[1] / 255, c[2] / 255, c[3] / 255) end end
 local kept = {}

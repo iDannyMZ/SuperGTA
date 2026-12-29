@@ -1,6 +1,6 @@
 --!nocheck
 local D = {}
-D.NAME, D.VERSION, D.AUTHOR = "SuperGTA", "v1.2.13", "DannyMZ"
+D.NAME, D.VERSION, D.AUTHOR = "SuperGTA", "v1.3.0", "DannyMZ"
 D.PUBLIC = true
 D.ROWS = 12
 D.THANKS = {"Willy Tha Pooh", "tongtong525"}
@@ -16,6 +16,8 @@ D.HAIR = {"By target", "Red", "Yellow", "Blue", "White"}
 D.AUTO = {"Off", "People", "Vehicles", "People and vehicles"}
 D.VEHICLE = {"Grab the driver", "Rip the driver out", "Carry the driver gently", "Rip out and get in", "Get in"}
 D.FLY = {"Both fists ahead", "One fist ahead", "Arms back", "Hands behind the back"}
+D.IDLE = {"By itself", "Arms crossed", "Hands behind the back", "Arms at his sides", "Hands on the hips"}
+D.LASER_POSE = {"Ready to fight", "Arms crossed", "Hands behind the back", "Arms at his sides", "Hands on the hips", "Braced", "Rage", "Calm"}
 D.BINDS = {
 	{"menu", "Open this menu"}, {"powers", "Powers on / off"},
 	{"fly", "Take off (2 taps), launch (hold)"}, {"up", "Fly up"}, {"down", "Fly down"}, {"fast", "Fast (again: faster)"},
@@ -97,6 +99,7 @@ D.PAGES = {
 		{"solid", "Walls stop him", "toggle", about = "Off: he flies through buildings"},
 		{"sonic", "Sonic boom", "toggle", about = "A ring of mist ahead of him at every speed stage"},
 		{"fly_pose", "Fast flight pose", "choice", options = D.FLY, about = "How he holds himself in fast flight"},
+		{"idle_pose", "Hover pose", "choice", options = D.IDLE, about = "How he floats. By itself: ready to fight, it changes at 4 stars and when badly hurt"},
 	}},
 	{id = "p_combat", title = "COMBAT", rows = {
 		{"auto_lock", "Automatic lock-on", "choice", options = D.AUTO, about = "Locks on without a key press. The lock-on key lets go"},
@@ -112,6 +115,7 @@ D.PAGES = {
 		{"vehicle", "On a car with a driver", "choice", options = D.VEHICLE, about = "What the car key does. An empty car: he gets in"},
 	}},
 	{id = "p_heat", title = "LASER", rows = {
+		{"laser_pose", "Laser pose", "choice", options = D.LASER_POSE, about = "How he holds himself while the laser is on"},
 		{"laser_range", "Laser range", "num", min = 500, max = 10000, step = 500, about = "How far the beam reaches, in metres"},
 		{"blast_force", "Blast force: cars", "num", min = 0, max = 200, step = 10, about = "How far the Blast laser throws a car, in percent"},
 	}},

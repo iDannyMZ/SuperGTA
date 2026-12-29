@@ -20,9 +20,11 @@ Thank you to the supporters on Ko-fi: **Willy Tha Pooh**, **tongtong525**
 - Glowing red eyes, on or off with a key
 - Grab, carry and throw people, bodies and cars
 - Rip drivers and pilots out of cars, planes and helicopters, and take them over
+- Hold on to planes, helicopters and jets in the air
+- Swing helicopters, planes and cars round by one end and throw them
 - People run in fear and call the police. A flashing red and blue mark shows who, so you can stop them in time
 - Up to 6 stars, with tanks, attack helicopters, fighter jets and soldiers beside the police
-- Four poses for fast flight
+- Different poses for levitating, fast flight and the laser
 - A menu in 13 languages
 - Be invincible, or play with Super HP: 10,000 health, a health bar beside the map and slow healing
 - Change keys, controller buttons, speeds, forces, field of view and volume in the in-game menu
@@ -36,7 +38,7 @@ This is also how you update from an older version.
 3. Double click **INSTALL.cmd** and press Enter when it has found your game.
 4. Start the game. The menu opens by itself the first time, later with **M**. Choose **Powers**.
 
-The installer finds the folder of the program that runs your game (VODKA, larp-more-better and others), installs [VISE](https://github.com/letilav0/VISE/releases) 1.1.0 if you have none or an older one, and checks every file. Your settings and your other mods stay. ViceHook is not needed.
+The installer finds the folder of the program that runs your game (VODKA, larp-more-better and others), installs [VISE](https://github.com/letilav0/VISE/releases) 1.2.1 if you have none or an older one, and checks every file. Your settings and your other mods stay. ViceHook is not needed.
 
 Installing by hand is described in the README.txt of the download. The mod was tried in the game with VODKA only: if you use larp-more-better, please report how it goes.
 

@@ -71,7 +71,7 @@ local function hull(e, at, from, up, floor)
 		local dx, dy = from[1] - at[1], from[2] - at[2]
 		local s, w = dx * fx + dy * fy, dx * fy - dy * fx
 		if not C.side or abs(w) > 1 then C.side = w < 0 and -1 or 1 end
-		C.wide = b[1] - a[1] > WIDE
+		C.wide = b[1] - a[1] > WIDE and nat("VEHICLE::IS_THIS_MODEL_A_BOAT", "u64->b", nat("ENTITY::GET_ENTITY_MODEL", "h->u64", e)) ~= true
 		local mid, reach = 0, 0
 		if C.wide then
 			C.s, C.w, C.h, C.ns, C.nw = b[2] * 0.5, C.side * clamp(b[1] * 0.12, 0.8, 2.5), 0, 0, C.side
@@ -80,7 +80,7 @@ local function hull(e, at, from, up, floor)
 			mid = a[2] + half < b[2] - half and clamp(s, a[2] + half, b[2] - half) or 0
 			local ns, nw = s - mid, w
 			local n = sqrt(ns * ns + nw * nw)
-			if n < 0.3 then ns, nw, n = 0, C.side, 1 end
+			if n < 0.3 or Reach.railed and Reach.railed(e) then ns, nw, n = 0, C.side, 1 end
 			ns, nw = ns / n, nw / n
 			reach = min((ns > 0 and b[2] - mid or mid - a[2]) / max(abs(ns), 0.01), b[1] / max(abs(nw), 0.01))
 			local g = floor and Reach.ground and Reach.ground(at)

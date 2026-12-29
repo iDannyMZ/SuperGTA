@@ -5,6 +5,7 @@ NibFx.fx = NibFx.fx or Fx
 local FlightFx = {}
 local SKIM_HEIGHT = 4
 local SKIM_SPEED = 15
+local SPLASH_HEIGHT = 12
 local JET_HEIGHT, JET_SPEED = 20, 30
 local function clamp(x, a, b) return x < a and a or (x > b and b or x) end
 local function now()
@@ -38,6 +39,7 @@ end
 local wake = nil
 function FlightFx.wake() return wake end
 local KICK, KICK_BACK, KICK_SIZE = "veh_boat_prop_med", 1.3, 1
+local KICK_MOST = 120
 local kick = nil
 local function end_kick() if kick then Fx.stop(kick) kick = nil end end
 local function spray(at, vel, hs)
@@ -51,6 +53,27 @@ local function spray(at, vel, hs)
 		Fx.evo(kick, h >= 2147483648 and h - 4294967296 or h, 1)
 	end
 end
+local BACK, FADED = 12, 1.8
+local laid_down, laid = {}, nil
+function FlightFx.fade(all)
+	while laid_down[1] and (all or now() >= laid_down[1][1]) do Fx.clear(table.remove(laid_down, 1)[2], 2) end
+end
+local function throw_up(at, vel, hs)
+	if not (FlightFx.fireless and FlightFx.fireless()) then return end
+	local step = math.max(2.5, hs * 0.05)
+	local p = {at[1] - vel[1] / hs * BACK, at[2] - vel[2] / hs * BACK, at[3] + 0.1}
+	local x, y = laid and p[1] - laid[1] or 0, laid and p[2] - laid[2] or 0
+	local d = math.sqrt(x * x + y * y)
+	if not laid or d > 60 then laid = p return end
+	local n = math.floor(d / step)
+	for i = math.max(1, n - 5), n do
+		local q = {laid[1] + x / d * step * i, laid[2] + y / d * step * i, p[3]}
+		Fx.once("exp_core", "exp_water", q, clamp(hs / 55, 0.7, 2.2))
+		laid_down[#laid_down + 1] = {now() + FADED, q}
+	end
+	if n > 0 then laid = {laid[1] + x / d * step * n, laid[2] + y / d * step * n, p[3]} end
+end
+local calm = 0
 local function ring(effect, p, n, r)
 	for k = 1, n do
 		local a = k * 2 * math.pi / n
@@ -60,6 +83,7 @@ end
 function FlightFx.splash(p, speed, out, vel)
 	if speed < 8 or not cool(out and "splash_out" or "splash_in", 0.6) then return end
 	Fx.once("core", "ped_splash_in_huge", p, clamp(speed / 25, 0.7, 3))
+	wake, calm = nil, now() + 0.5
 	if FlightFx.fireless and FlightFx.fireless() then Fx.once("exp_core", "exp_water", p, clamp(speed / 25, 0.7, 3)) return end
 	ring(out and "ped_splash_out_aquatic_huge" or "ped_splash_in_aquatic_huge", p, 8, 1.2)
 	local lx, ly = 0, 0
@@ -69,19 +93,23 @@ function FlightFx.splash(p, speed, out, vel)
 		vise.timer.after(70 * k, function() ring("ped_splash_out_aquatic_huge", {p[1] + lx * up, p[2] + ly * up, p[3] + up}, 5, 0.9) end)
 	end
 end
-local preloaded = false
+local preloaded, sea = false, nil
 function FlightFx.tick(ped, pos, vel, mode, height_above_ground)
 	if not ped or not pos or mode == "ground" then FlightFx.stop_all() return end
 	if not preloaded then preloaded = true Fx.preload({"anm_csc_ysr"}) end
 	vel = vel or {0, 0, 0}
 	local hs = math.sqrt(vel[1] * vel[1] + vel[2] * vel[2])
 	local kind, z, h = surface(pos, height_above_ground)
+	if kind then sea = kind == "water" and {now(), z} or nil
+	elseif sea and now() - sea[1] < 0.4 then kind, z, h = "water", sea[2], pos[3] - 1 - sea[2] end
 	local at = kind and {pos[1], pos[2], z}
-	if kind == "water" and h > -1 and hs >= SKIM_SPEED and h < (hs >= JET_SPEED and JET_HEIGHT or SKIM_HEIGHT) then
+	local dive = vel[3] < -0.27 * hs and vel[3] * 0.15 or 0
+	if kind == "water" and now() >= calm and h + dive > -0.7 and hs >= SKIM_SPEED and h < (hs >= JET_SPEED and JET_HEIGHT or SKIM_HEIGHT) then
 		wake = {at[1] - vel[1] / hs * 10, at[2] - vel[2] / hs * 10, z}
-		spray(at, vel, hs)
+		if hs < KICK_MOST then spray(at, vel, hs) else end_kick() end
+		if hs >= JET_SPEED and h < SPLASH_HEIGHT then throw_up(at, vel, hs) else laid = nil end
 	else
-		wake = nil
+		wake, laid = nil, nil
 		end_kick()
 	end
 end
@@ -130,13 +158,14 @@ function FlightFx.barrier(p, d, k, v)
 			for j = 1, n do
 				local a = j * 2 * math.pi / n
 				local x, y = math.cos(a) * r, math.sin(a) * r
-				Fx.once("exp_core", "exp_extinguisher_powder", {p[1] + d[1] * far + s[1] * x + u[1] * y, p[2] + d[2] * far + s[2] * x + u[2] * y, p[3] + d[3] * far + u[3] * y}, 0.8 + 0.3 * k, nil, 0.16 + 0.14 * k)
+				Fx.once("core", "ent_dst_powder", {p[1] + d[1] * far + s[1] * x + u[1] * y, p[2] + d[2] * far + s[2] * x + u[2] * y, p[3] + d[3] * far + u[3] * y}, 3.5 + k, nil, 0.4 + 0.15 * k)
 			end
 		end)
 	end
 end
 function FlightFx.stop_all()
 	end_kick()
+	laid = nil
 	wake = nil
 end
 return FlightFx

@@ -580,7 +580,10 @@ local tgt_was
 local function draw_marks(p, target, kind, gone, now)
 	local want = kind + (gone and 0 or 4)
 	if want ~= tgt_was then pcall(N, "DECORATOR::DECOR_SET_INT", p, KEY.sm_tgt, want) tgt_was = want end
-	if get(p, "sm_beam") // 2 % 2 == 1 then return end
+	if get(p, "sm_beam") // 2 % 2 == 1 then
+		if kind > 0 and not live(p) then draw_lock(p, follow(target, now), kind == 1) end
+		return
+	end
 	if kind > 0 then draw_lock(p, live(p) or follow(target, now), kind == 1) end
 	if not gone then draw_caller(p, now) end
 end

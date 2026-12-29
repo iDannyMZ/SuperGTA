@@ -156,6 +156,11 @@ function Moves.over(spec, e, place)
 	local to, _, touch = Reach.place(e, place.pos, 1, up, place.flying)
 	return to ~= nil and (place.flying and to[3] or place.pos[3]) + up > touch[3] + 0.6
 end
+local BELOW = 2.2
+local function afloat(e)
+	local m = nat("ENTITY::GET_ENTITY_MODEL", "h->u64", e)
+	return m ~= nil and nat("VEHICLE::IS_THIS_MODEL_A_BOAT", "u64->b", m) == true
+end
 local STEP, REACH, LATE = 1.0, 1.5, 0.3
 local function meet(M, to, t, dt)
 	local f, me
@@ -180,6 +185,9 @@ local function meet(M, to, t, dt)
 	local d = {aim[1] - f[1], aim[2] - f[2], aim[3] - f[3]}
 	local up = d[3]
 	if not M.flying and not M.low then d[3] = math.clamp(up, -0.4, 0.4) end
+	local pier = car and me[3] - aim[3] > 0.6 and me[3] - aim[3] < BELOW and afloat(M.target)
+		and (not M.flying or F().between and F().between(me, {me[1], me[2], me[3] - 1.6}, M.target))
+	if pier then d[3] = 0 end
 	local l = math.sqrt(d[1] ^ 2 + d[2] ^ 2 + d[3] ^ 2)
 	local k, v = math.min(1, STEP / math.max(l, 1e-6)), M.vel or {0, 0, 0}
 	local want = {me[1] + d[1] * k + v[1] * dt, me[2] + d[2] * k + v[2] * dt, me[3] + d[3] * k + v[3] * dt}
@@ -189,12 +197,12 @@ local function meet(M, to, t, dt)
 	local got = F().walls and F().walls(M.pos, want) or want
 	if not M.low then got = Reach.clear(got, M.dir, {v[1] * dt, v[2] * dt, v[3] * dt}) end
 	local short = math.sqrt((got[1] - want[1]) ^ 2 + (got[2] - want[2]) ^ 2 + (got[3] - want[3]) ^ 2)
-	local free = short < 0.5 and not (F().between and F().between(me, aim, M.target))
+	local free = short < 0.5 and not (not pier and F().between and F().between(me, aim, M.target))
 	want = got
 	fix = plus(was, {want[1] - to[1], want[2] - to[2], want[3] - to[3]})
 	if far <= REACH and free then
 		M.fix, to = fix, want
-		if k == 1 and math.abs(up - d[3]) < 0.25 then
+		if k == 1 and (pier or math.abs(up - d[3]) < 0.25) then
 			M.hit = true
 			return to, true
 		end

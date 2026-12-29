@@ -104,6 +104,7 @@ end
 Carry.size = nil
 local function floor_depth(e) return Carry.size and -Carry.size(e)[1][3] or 0.75 end
 Carry.cast = nil
+Carry.surface = nil
 local function clearance(e, depth)
 	if not Carry.cast then return 0 end
 	local least
@@ -121,9 +122,9 @@ Carry.leans = false
 local SEEN, FADE = 70, 500
 Carry.riders = nil
 local function alpha(e, a) nat("ENTITY::SET_ENTITY_ALPHA", "h,i32,b->", e, a, false) end
-local function see_through(H, dt)
+local function see_through(H, dt, back)
 	if H.age < 0.2 then return end
-	H.seen = max(SEEN, (H.seen or 255) - FADE * dt)
+	H.seen = back and min(255, (H.seen or 255) + FADE * dt) or max(SEEN, (H.seen or 255) - FADE * dt)
 	local a = math.floor(H.seen)
 	local new = a ~= (H.alpha or 255)
 	if new then H.alpha = a alpha(H.e, a) end
@@ -138,6 +139,7 @@ local function solid(H)
 	for p in pairs(H.inside or {}) do if exists(p) then nat("ENTITY::RESET_ENTITY_ALPHA", "h->", p) end end
 	H.alpha, H.inside = nil, nil
 end
+Carry.see_through, Carry.solid = see_through, solid
 local function lift_target(H)
 	local o = H.owner
 	local r, l = tag_at(o, R_HAND), tag_at(o, L_HAND)
@@ -148,6 +150,18 @@ local function lift_target(H)
 	if not mid then return nil end
 	local lm, lu = to_local(o, mid), to_local(o, add(mid, UP))
 	if not lm then return nil end
+	if H.tail then
+		lm = add(lm, {0, 0, -(H.low or 0)})
+		if not (H.swung and H.grip) then H.grip = H.grip and lerp(H.grip, lm, 0.15) or lm end
+		local a, on = H.sway and H.sway[1] or {0, 0, 0}, H.nose and -1 or 1
+		a = {a[1] * on, a[2] * on, a[3] + (H.nose and math.pi or 0)}
+		local cp, sp, cr, sr, cy, sy = math.cos(a[1]), math.sin(a[1]), math.cos(a[2]), math.sin(a[2]), math.cos(a[3]), math.sin(a[3])
+		local y, z = -H.tail[1], -H.tail[2]
+		local x1, z1 = z * sr, z * cr
+		local y2, z2 = y * cp - z1 * sp, y * sp + z1 * cp
+		local d = Carry.half_turn / math.pi
+		return add(H.grip, {x1 * cy - y2 * sy, x1 * sy + y2 * cy + 0.1, z2}), {a[1] * d, a[2] * d, a[3] * d}
+	end
 	if Carry.leans then return add(lm, {0, 0, H.depth}), {0, 0, 0} end
 	local up = UP
 	if lu then
@@ -158,14 +172,19 @@ local function lift_target(H)
 	local p, r = nat("ENTITY::GET_ENTITY_ROTATION", "h,i32->v3", o, 2)
 	return off, {-(p or 0), -(r or 0), 0}
 end
+function Carry.sides(H)
+	local s, w, g = H.sway[1], H.wide, H.grip
+	local x, y, z = w * math.cos(s[3]), w * math.sin(s[3]), -w * math.sin(s[2])
+	return {{g[1] - x, g[2] + 0.02 - y, g[3] - z}, {g[1] + x, g[2] + 0.02 + y, g[3] + z}}
+end
 local function hold_car(H, dt)
 	local off, rot = lift_target(H)
 	if not off then return end
-	local k = H.swing and 1 or min(1, dt * (H.age < 0.4 and 6 or 14))
+	local k = (H.swing or H.tail and H.age > 0.8) and 1 or min(1, dt * (H.age < 0.4 and 6 or 14))
 	H.off = lerp(H.off, off, k)
-	see_through(H, dt)
+	if not H.tail then see_through(H, dt) end
 	H.rot = rot
-	if not H.sent or len(sub(H.off, H.sent)) > 0.01 or len(sub(H.rot, H.sent_rot)) > 0.005 then
+	if not H.sent or H.tail or len(sub(H.off, H.sent)) > 0.01 or len(sub(H.rot, H.sent_rot)) > 0.005 then
 		attach(H.e, H.owner, H.off, H.rot)
 		H.sent, H.sent_rot = H.off, H.rot
 	end
@@ -272,7 +291,8 @@ local function hold_ped(H)
 		local p = palm(H.owner, L_HAND, GRIP)
 		off = hang(H.e, NECK, p and len(sub(p, UNDER)) < 0.4 and p or UNDER, pitch)
 	else
-		off = hang(H.e, NECK, H.age > 0.3 and palm(H.owner, R_HAND, GRIP) or HOLD, 0)
+		pitch = Carry.half_turn * (H.tip or 0)
+		off = hang(H.e, NECK, (H.tip or H.age > 0.3) and palm(H.owner, R_HAND, GRIP) or HOLD, pitch, {0, -0.04, 0.55})
 	end
 	if H.swing then
 		local lead = H.hand and sub(off, H.hand) or {0, 0, 0}
@@ -636,9 +656,16 @@ function Carry.throw(dir, base_vel)
 	return true
 end
 function Carry.facing() return Carry.move() == "throw_car" and Carry.toward or nil end
+local NEAREST = 7
 local function follow_aim(H)
 	local to, me = Carry.aim and Carry.aim(), coords(H.owner)
-	if not (to and me) or len(sub(to, me)) < 1 then return end
+	if not (to and me) then return end
+	if not flying(H.owner) then
+		local x, y = to[1] - me[1], to[2] - me[2]
+		if x * x + y * y < 0.25 then x, y = nat("ENTITY::GET_ENTITY_FORWARD_VECTOR", "h->v3", H.owner) end
+		local d = sqrt((x or 0) ^ 2 + (y or 0) ^ 2)
+		if d > 0 and d < NEAREST then to = {me[1] + x / d * NEAREST, me[2] + y / d * NEAREST, to[3]} end
+	elseif len(sub(to, me)) < 1 then return end
 	H.swing.to, H.swing.dir = to, norm(sub(to, me))
 	Carry.toward = H.swing.dir
 end
@@ -654,7 +681,11 @@ local function face(H, dir, dt)
 	if abs(by) < half / 360 then return end
 	nat("ENTITY::SET_ENTITY_ROTATION", "h,v3,i32,b->", H.owner, 0, 0, z + by * min(1, dt * 12), 2, true)
 end
+local function far(e, on)
+	nat("ENTITY::SET_ENTITY_LOAD_COLLISION_FLAG", "h,b->", e, on)
+end
 local function fling(e, v, dir, lift)
+	if not lift then far(e, true) end
 	velocity(e, v)
 	local across = norm(cross(dir, UP))
 	if len(across) < 0.5 then across = {1, 0, 0} end
@@ -679,6 +710,8 @@ function Carry.launch(e, owner, dir, speed, landed, quiet, lift, exact)
 	if not lift and not exact then push(e, mul(dir, Carry.cfg.car_force)) end
 	table.insert(Carry.thrown, {e = e, ped = false, owner = owner, t0 = clock, v = v, dir = dir, peak = 0, fuse = not landed and clock + 1.2 or nil, landed = landed, quiet = quiet})
 end
+function Carry.blast(e, owner, dir, speed) if speed > 0 then Carry.launch(e, owner, dir, speed, function() end, true) end end
+function Carry.held_on(e, secs) for _, t in ipairs(Carry.thrown) do if t.e == e then t.again = secs end end end
 function Carry.watch(e, owner, v, sweeps)
 	for i = #Carry.thrown, 1, -1 do if Carry.thrown[i].e == e then table.remove(Carry.thrown, i) end end
 	table.insert(Carry.thrown, {e = e, ped = true, owner = owner, t0 = clock, v = v, dir = norm(v), peak = 0, again = 0, at = coords(e), way = v, met = sweeps and {} or nil, punched = true})
@@ -707,6 +740,16 @@ send = function(dir, base_vel, speed)
 	return true
 end
 function Carry.fling(dir, speed) return Carry.held ~= nil and send(dir, nil, speed) end
+function Carry.sling(to, speed, spin)
+	local H = Carry.release()
+	if not H or not exists(H.e) then return false end
+	local from = coords(H.e) or to
+	local v, over = lob(from, to, speed), 2.5 * math.clamp(H.long or 1, 0.4, 3) ^ -0.6
+	velocity(H.e, v)
+	nat("ENTITY::SET_ENTITY_ANGULAR_VELOCITY", "h,v3->", H.e, -v[2] / speed * over, v[1] / speed * over, spin)
+	table.insert(Carry.thrown, {e = H.e, ped = false, owner = H.owner, t0 = clock, v = v, dir = norm(sub(to, from)), peak = 0, again = 0.1})
+	return true
+end
 local function impact(t)
 	local at = coords(t.e)
 	if not at then return end
@@ -742,10 +785,12 @@ local function sweep(t, from, to)
 	local spd, dir = len(t.way), norm(t.way)
 	if spd < 8 then return end
 	local long = len(sub(to, from)) + 0.6
+	local on = Carry.on and Carry.on()
 	for e, k in pairs(Carry.around) do
-		if e ~= t.e and e ~= t.owner and not t.met[e] and k.at and len(sub(k.at, to)) < 25 and exists(e) then
+		if e ~= on and e ~= t.e and e ~= t.owner and not t.met[e] and k.at and len(sub(k.at, to)) < 25 and exists(e) then
 			local at = coords(e)
-			local box = at and k.car and Carry.size and Carry.size(e)
+			local o = at and sub(at, from)
+			local box = o and k.car and o[1] * dir[1] + o[2] * dir[2] + o[3] * dir[3] >= 0 and Carry.size and Carry.size(e)
 			for i = 0, math.ceil(long / 0.6) do
 				local p = add(from, mul(dir, math.min(i * 0.6, long)))
 				local touch = at and len(sub(at, p)) < 1
@@ -809,7 +854,8 @@ function Carry.tick(dt)
 	for i = #Carry.thrown, 1, -1 do
 		local t = Carry.thrown[i]
 		local age = clock - t.t0
-		if not exists(t.e) or age > (not t.ped and not t.landed and t.peak > 8 and 25 or t.ped and 12 or 6) then
+		if not exists(t.e) or age > (not t.ped and not t.landed and (t.peak > 8 or t.parked) and 25 or t.ped and 12 or 6) then
+			if not t.ped and exists(t.e) then far(t.e, false) end
 			table.remove(Carry.thrown, i)
 		else
 			if age < (t.again or 0.1) then velocity(t.e, t.v) end
@@ -825,7 +871,36 @@ function Carry.tick(dt)
 			end
 			local spd = nat("ENTITY::GET_ENTITY_SPEED", "h->f32", t.e) or 0
 			t.peak = max(t.peak, spd)
-			if (age > 0.15 and t.peak > 8 and spd < t.peak * 0.45) or (t.fuse and clock >= t.fuse) then
+			if not t.ped then
+				local dead = t.last and t.last > 15 and spd < 0.05 and (t.halts or 0) < 300
+				if dead then t.halts = (t.halts or 0) + 1 end
+				if dead or nat("ENTITY::HAS_COLLISION_LOADED_AROUND_ENTITY", "h->b", t.e) == false then
+					local at = coords(t.e)
+					spd, t.last, t.peak, t.parked = 0, nil, 0, true
+					if at and t.fly then
+						t.fly[3] -= 9.8 * dt
+						at = add(at, mul(t.fly, dt))
+						local z = Carry.surface and max(Carry.surface(at) or 0, 0) or 0
+						if at[3] <= z then at[3], t.fuse = z, clock end
+						nat("ENTITY::SET_ENTITY_COORDS_NO_OFFSET", "h,v3,b,b,b->", t.e, at[1], at[2], at[3], false, false, false)
+					end
+				elseif t.parked then
+					t.parked = nil
+					if t.fly then velocity(t.e, t.fly) spd = len(t.fly) t.peak = spd end
+				else
+					local x, y, z = nat("ENTITY::GET_ENTITY_VELOCITY", "h,i32->v3", t.e, -1)
+					t.fly = x and {x, y, z}
+				end
+			end
+			if age > 0.15 and t.last and t.last - spd > max(5, t.last * 0.25) then t.hit = true end
+			t.last = spd
+			local slow = age > 0.15 and t.peak > 8 and spd < t.peak * 0.45
+			if slow and not (t.ped or t.landed or t.fuse or t.hit) then
+				slow = nat("ENTITY::HAS_ENTITY_COLLIDED_WITH_ANYTHING", "h->b", t.e) == true or nat("ENTITY::IS_ENTITY_IN_WATER", "h->b", t.e) == true
+			end
+			if slow or (t.fuse and clock >= t.fuse) then
+				if not t.ped then vise.log(string.format("superman: what he threw strikes after %.1f s, at %.0f of %.0f m/s", age, spd, t.peak)) end
+				if not t.ped then far(t.e, false) end
 				table.remove(Carry.thrown, i)
 				impact(t)
 			end

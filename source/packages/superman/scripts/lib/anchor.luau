@@ -73,6 +73,13 @@ local function turn(r)
 	local k = Anchor.rot_scale
 	call("ENTITY::SET_ENTITY_ROTATION", "h,v3,i32,b->", A.obj, r[1] * k, (r[3] or 0) * k, r[2] * k, 2, true)
 end
+local function unhang()
+	if not A.hung then return end
+	A.hung = nil
+	if not exists(A.obj) then return end
+	call("ENTITY::DETACH_ENTITY", "h,b,b->", A.obj, false, false)
+	call("ENTITY::FREEZE_ENTITY_POSITION", "h,b->", A.obj, true)
+end
 local function take(h)
 	A.obj, A.tries, A.pin_fails = h, 0, 0
 	call("ENTITY::SET_ENTITY_VISIBLE", "h,b->", h, false)
@@ -176,6 +183,7 @@ local function step()
 end
 vise.on_tick(function() if A.stage == "idle" then step() end end)
 function Anchor.start(ped, pos, rot)
+	unhang()
 	A.ped, A.pos, A.rot = ped, pos, rot
 	if A.failed and not A.once then return end
 	A.failed = false
@@ -216,7 +224,14 @@ function Anchor.ready()
 end
 function Anchor.failed() return A.failed end
 function Anchor.object() return A.obj end
+function Anchor.hang(e, off, pitch, yaw, roll)
+	if not A.obj then return end
+	local k = Anchor.rot_scale
+	A.hung = e
+	call("ENTITY::ATTACH_ENTITY_TO_ENTITY", ATTACH_SIG, A.obj, e, -1, off[1], off[2], off[3], pitch * k, (roll or 0) * k, yaw * k, false, false, false, false, 2)
+end
 function Anchor.move(pos, pitch, yaw, roll)
+	unhang()
 	A.pos, A.rot = pos, {pitch, yaw, roll or 0}
 	local ready = Anchor.ready()
 	if A.obj and (A.stage == "pinned" or ready) then place(pos) turn(A.rot) end
@@ -227,6 +242,7 @@ function Anchor.holding()
 	return A.obj ~= nil and (A.stage == "pinned" or A.stage == "ready")
 end
 function Anchor.park(ped)
+	unhang()
 	call("ENTITY::DETACH_ENTITY", "h,b,b->", ped, true, true)
 	A.ped, A.stage, A.rot = nil, "idle", nil
 end
@@ -242,6 +258,7 @@ function Anchor.prepare(pos)
 	A.stage = "idle"
 end
 function Anchor.cleanup()
+	unhang()
 	if A.obj then
 		if A.ped then call("ENTITY::DETACH_ENTITY", "h,b,b->", A.ped, true, true) end
 		drop(A.obj)

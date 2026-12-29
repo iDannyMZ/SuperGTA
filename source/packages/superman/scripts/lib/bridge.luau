@@ -3,6 +3,7 @@ local Bridge = {}
 local NAMES = {"sm_flags", "sm_tx", "sm_ty", "sm_tz", "sm_spd", "sm_val", "sm_ev", "sm_ex", "sm_ey", "sm_ez", "sm_er", "sm_ed",
 	"sm_laser", "sm_ver", "sm_menu", "sm_mtop", "sm_mkey", "sm_pick", "sm_pad", "sm_ps", "sm_key", "sm_fov", "sm_cam", "sm_dial",
 	"sm_gore", "sm_cut", "sm_cutn", "sm_cutr", "sm_sea", "sm_lng", "sm_beam", "sm_tgt", "sm_shell", "sm_jet", "sm_hp", "sm_hpb", "sm_e1", "sm_e2", "sm_e3", "sm_e4", "sm_c1", "sm_c2", "sm_c3", "sm_c4",
+	"sm_wn", "sm_wx", "sm_wy", "sm_wz", "sm_wa", "sm_wb", "sm_wc",
 	"sm_ok", "sm_cn", "sm_cv", "sm_ck", "sm_gn", "sm_gv", "sm_gk", "sm_vw",
 	}
 for i = 1, 12 do table.insert(NAMES, "sm_m" .. i) end

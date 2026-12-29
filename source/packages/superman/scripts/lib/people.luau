@@ -93,19 +93,6 @@ function People.tick(me, dir, now, cp)
 		end
 	end
 end
-function People.scare(me, r, told, on, most)
-	for e, v in pairs(People.list) do
-		if most <= 0 then return end
-		if not told[e] and not v.dead and v.at and dist(v.at, me) < r then
-			most -= 1
-			local who = e
-			if v.car then who = People.fn.driver(e) end
-			local done
-			if who then done = v.car and on.drive(who, e) or not v.car and on.walk(e) else done = true end
-			if done then told[e] = true end
-		end
-	end
-end
 function People.board(v, who)
 	v.riders = v.riders or {}
 	for _, p in ipairs(who) do if People.fn.killed(p) == false then v.riders[p] = true end end
@@ -189,7 +176,8 @@ function People.hit(cp, dir, me, range)
 			local x, y, z = v.at[1] - cp[1], v.at[2] - cp[2], v.at[3] + up - cp[3]
 			local t = x * dir[1] + y * dir[2] + z * dir[3]
 			if e ~= People.held and t > past and t <= range and (not at or t < at)
-				and math.sqrt(math.max(0, x * x + y * y + z * z - t * t)) < math.max(v.car and 2.2 or v.dead and 0.9 or 0.45, t * 0.005) then
+				and math.sqrt(math.max(0, x * x + y * y + z * z - t * t)) < math.max(v.car and 2.2 or v.dead and 0.9 or 0.45, t * 0.005)
+				and (v.car or not v.dead or math.abs(z - t * dir[3]) < math.max(0.35, t * 0.005)) then
 				best, at = e, t
 			end
 		end

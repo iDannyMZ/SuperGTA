@@ -1,11 +1,13 @@
-# Installs (or with -Remove takes out) SuperGTA v1.2.13 by DannyMZ. INSTALL.cmd and REMOVE.cmd start it; you can read here all it does.
+# Installs (or with -Remove takes out) SuperGTA v1.3.0 by DannyMZ. INSTALL.cmd and REMOVE.cmd start it; you can read here all it does.
 # It goes on the internet for nothing, needs no administrator, and changes nothing outside the folder of the program that runs the game.
 #   -Folder  that folder, or a program in it (without: it is looked for)     -Yes  ask nothing (for tests)
 param([string]$Folder = '', [switch]$Remove, [switch]$Yes)
 Set-StrictMode -Version 2
 $ErrorActionPreference = 'Stop'
+$ProgressPreference = 'SilentlyContinue'  # (Windows' own bar while unpacking lies over the banner)
+$version = 'v1.3.0'
 $here = Split-Path -Parent $PSScriptRoot
-$needVise = [version]'1.1.0'
+$needVise = [version]'1.2.1'
 $withVise = Test-Path "$PSScriptRoot\VISE-Runner-Bundle-*.zip"
 if (-not $withVise) { $needVise = [version]'0.9.10' }  # the download without VISE takes every one the mod works with
 # what the mod is made of, and what versions up to 1.1.0 left in other places
@@ -14,6 +16,66 @@ $older = 'mods\scripts\superman_pose', 'plugins\scripts\superman_pose'
 foreach ($n in 'fov', 'gore', 'guard', 'view') { $older += "mods\superman_$n.asi", "plugins\superman_$n.asi" }
 $settings = 'superman_settings.ini'
 
+# ---- how it looks: every line of the picture is half a line of the window (R red, Y yellow)
+$picture = @'
+........................................................RRRRRRRRRRRRRRRRRRRR
+.......................................................RRYYRRRRYYYYYRRRRRRRRR
+......YYYY.Y...Y.YYYY..YYYYY.YYYY...YYYY.YYYYY..YYY...RRYYRRRYYYYYYYYRRRRYYRRR
+......YYYY.Y...Y.YYYY..YYYYY.YYYY...YYYY.YYYYY..YYY...RYYRRRRYYYYYYYYYRRYYYYRR
+.....Y.....Y...Y.Y...Y.Y.....Y...Y.Y.......Y...Y...Y...RYRRRRRRRYYYYYYYYYYYRR
+.....Y.....Y...Y.Y...Y.Y.....Y...Y.Y.......Y...Y...Y....RRRRRRRRRRRRRRYYYYRR
+......YYY..Y...Y.YYYY..YYYY..YYYY..Y..YY...Y...YYYYY.....RRRRRRRRRRRRRRRRRR
+......YYY..Y...Y.YYYY..YYYY..YYYY..Y..YY...Y...YYYYY......RYYYRRRRRRRRRRRR
+.........Y.Y...Y.Y.....Y.....Y..Y..Y...Y...Y...Y...Y.......RYYYYYYYYYYYRR
+.........Y.Y...Y.Y.....Y.....Y..Y..Y...Y...Y...Y...Y........RRRRRYYYYYYR
+.....YYYY...YYY..Y.....YYYYY.Y...Y..YYYY...Y...Y...Y........RRRRRRRRRRRR
+.....YYYY...YYY..Y.....YYYYY.Y...Y..YYYY...Y...Y...Y.........RRRYYYYYRR
+..............................................................RRRYYYRR
+...............................................................RRRYRR
+................................................................RRRR
+.................................................................RR
+'@
+$wide = $false  # (a narrow window or none, as in tests: the same words without the picture and the frames)
+try { $wide = -not [Console]::IsOutputRedirected -and [Console]::WindowWidth -ge 80 } catch {}
+$line = [string][char]0x2500 * 75
+function Show-Edge([int]$left, [int]$right) { Write-Host "  $([char]$left)$line$([char]$right)" -ForegroundColor Blue }
+function Show-Row([string]$text, [string]$color = 'White') {
+    $side = [string][char]0x2502
+    Write-Host "  $side" -NoNewline -ForegroundColor Blue
+    Write-Host "   $text".PadRight(75) -NoNewline -ForegroundColor $color
+    Write-Host $side -ForegroundColor Blue
+}
+function Show-Picture {
+    $names = @{ 'R' = 'Red'; 'Y' = 'Yellow' }
+    $rows = @($picture -split "`r?`n" | ForEach-Object { $_.PadRight(79, '.') })
+    for ($y = 0; $y -lt $rows.Count; $y += 2) {
+        for ($x = 0; $x -lt 79; $x += $n) {
+            $top = [string]$rows[$y][$x]; $low = [string]$rows[$y + 1][$x]
+            for ($n = 1; $x + $n -lt 79 -and $rows[$y][$x + $n] -ceq $top -and $rows[$y + 1][$x + $n] -ceq $low; $n++) {}
+            $look = @{}; $block = 0x20
+            if ($top -ceq $low) { if ($top -cne '.') { $block = 0x2588; $look.ForegroundColor = $names[$top] } }
+            elseif ($top -ceq '.') { $block = 0x2584; $look.ForegroundColor = $names[$low] }
+            else { $block = 0x2580; $look.ForegroundColor = $names[$top]; if ($low -cne '.') { $look.BackgroundColor = $names[$low] } }
+            Write-Host ([string][char]$block * $n) -NoNewline @look
+        }
+        Write-Host ''
+    }
+}
+function Show-Banner([string]$hello) {
+    Write-Host ''
+    if (-not $wide) { Say "SuperGTA $version by DannyMZ" 'Cyan'; Write-Host ''; return }
+    Show-Edge 0x250C 0x2510; Show-Row $hello; Show-Row ''
+    Show-Picture
+    Show-Row "$(' ' * 18)by: DannyMZ"; Show-Row $version.PadLeft(69); Show-Edge 0x2514 0x2518
+    Write-Host ''
+}
+function Show-End([string]$first, [string[]]$rest) {
+    Write-Host ''
+    if ($wide) { Show-Edge 0x250C 0x2510; Show-Row $first 'Green'; $rest | ForEach-Object { Show-Row $_ }; Show-Edge 0x2514 0x2518 }
+    else { Say $first 'Green'; $rest | ForEach-Object { Say $_ 'White' } }
+    Write-Host ''
+}
+function Say-Done([string]$text) { Say "$(if ($wide) { "$([char]0x221A) " })$text" 'Green' }
 function Say([string]$text, [string]$color = 'Gray') { Write-Host "  $text" -ForegroundColor $color }
 function Ask([string]$text, [string]$default) { if ($Yes) { return $default }; $a = "$(Read-Host "  $text")".Trim(); if ($a) { $a } else { $default } }
 function Stop-Here([string]$text) { Write-Host ''; foreach ($l in $text -split "`n") { Say $l 'Yellow' }; Write-Host ''; exit 1 }
@@ -130,7 +192,10 @@ function Install-Vise([string]$dir) {  # by its own installer, which keeps the p
         $menu = if (Test-File "$dir\plugins\vise-menu.asi") { 'vise' } else { 'none' }
         $log = & $cmd /install $dir -Menu $menu 2>&1 | ForEach-Object { "$_" }
         $code = $LASTEXITCODE
-    } finally { Remove-Item -LiteralPath $t -Recurse -Force -ErrorAction SilentlyContinue }
+    } finally {
+        Remove-Item -LiteralPath $t -Recurse -Force -ErrorAction SilentlyContinue
+        try { [Console]::Title = "SuperGTA $version by DannyMZ" } catch {}  # (VISE's installer puts its own name there)
+    }
     $bad = Test-Vise $dir
     if ($code -or $bad) { $log | Select-Object -Last 12 | ForEach-Object { Say $_ }; Stop-Here "VISE could not be installed: $bad`nGet it from https://github.com/letilav0/VISE/releases, install it, then start this again." }
 }
@@ -156,7 +221,7 @@ function Set-OldViceHook([string]$dir) {
         Say 'and the menu can stay invisible.' 'White'
         if ((Ask 'Switch ViceHook off? (it only gets another name) Enter = yes, N = no' 'y') -match '^n') { return }
         foreach ($f in 'ViceHook.dll', 'ViceLua.asi') { if (Test-File "$m\$f") { Move-Item -LiteralPath "$m\$f" "$m\$f.off" -Force } }
-        Say 'ViceHook is off (mods\ViceHook.dll.off).' 'Green'
+        Say-Done 'ViceHook is off (mods\ViceHook.dll.off).'
         return
     }
     Say 'ViceHook is in the folder mods for your other mods, so it stays. If you do not see the menu of SuperGTA, write these two lines into' 'Yellow'
@@ -216,9 +281,7 @@ function Install-Mod([string]$dir) {
 }
 
 # ---- start
-Write-Host ''
-Say 'SuperGTA v1.2.13 by DannyMZ' 'Cyan'
-Write-Host ''
+Show-Banner $(if ($Remove) { 'Removing' } else { 'Welcome to' })
 try {
     if (-not $Remove -and -not ((Test-Dir "$here\packages\superman") -and (Test-Dir "$here\mods\stream\superman"))) { Stop-Here "The mod's folders are not beside INSTALL.cmd. Unpack the whole download (right click on it, Extract all), then start INSTALL.cmd in the new folder." }
     $dir = Select-Runner
@@ -232,9 +295,7 @@ try {
         if (Test-File "$dir\$settings") {
             if ((Ask 'Keep your settings for next time? Enter = yes, N = no' 'y') -match '^n') { Remove-Item -LiteralPath "$dir\$settings" }
         }
-        Write-Host ''
-        Say 'SuperGTA is out. VISE and your other mods are still there.' 'Green'
-        Write-Host ''
+        Show-End 'SuperGTA is out.' 'VISE and your other mods are still there.'
         exit 0
     }
     $off = Test-SwitchedOff $dir
@@ -244,17 +305,14 @@ try {
         if (-not $withVise) { Stop-Here "$($why.Substring(0, 1).ToUpper() + $why.Substring(1)). This download comes without it.`nGet the newest VISE-Runner-Bundle (windows-x64) from https://github.com/letilav0/VISE/releases, unpack it`nand start its Install-VISE.cmd. Then start this again. Nothing was changed." }
         Say "$($why.Substring(0, 1).ToUpper() + $why.Substring(1)). Installing VISE $needVise ..."
         Install-Vise $dir
-        Say 'VISE is in.' 'Green'
-    } else { Say 'VISE is there.' 'Green' }
+        Say-Done 'VISE is in.'
+    } else { Say-Done 'VISE is there.' }
     Say 'Copying the mod ...'
     Install-Mod $dir
+    Say-Done 'The mod is in.'
     Set-ViseIni $dir
     Set-OldViceHook $dir
-    Write-Host ''
-    Say 'DONE. SuperGTA is installed.' 'Green'
-    Say 'Start the game as always. The menu opens by itself the first time, later with M. Choose "Powers" in it.' 'White'
-    Say 'If you like the mod you can tip DannyMZ: https://ko-fi.com/dannymz' 'White'
-    Write-Host ''
+    Show-End 'DONE. SuperGTA is installed.' 'Start the game as always. The menu opens by itself the first time,', 'later with M. Choose "Powers" in it.', '', 'If you like the mod you can tip DannyMZ: https://ko-fi.com/dannymz'
     exit 0
 } catch [UnauthorizedAccessException] {
     Stop-Here "Windows does not let this write there: $($_.Exception.Message)`nClose the game and its launcher and try again. If it still happens: right click INSTALL.cmd, Run as administrator."
