@@ -1,6 +1,6 @@
 --!nocheck
 local D = {}
-D.NAME, D.VERSION, D.AUTHOR = "SuperGTA", "v1.3.0", "DannyMZ"
+D.NAME, D.VERSION, D.AUTHOR = "SuperGTA", "v1.3.1", "DannyMZ"
 D.PUBLIC = true
 D.ROWS = 12
 D.THANKS = {"Willy Tha Pooh", "tongtong525"}

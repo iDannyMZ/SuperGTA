@@ -2728,7 +2728,7 @@ local function flight(h, dt)
 		H.dragged = (H.dragged or 0) + dt
 		if ready("drag_fx", 0.07) then
 			local at = {S.pos[1] + S.vel[1] * dt, S.pos[2] + S.vel[2] * dt, g + 0.1}
-			Fx.once("core", "debris_dust", at, 1.3) Fx.once("core", "col_bang_concrete", at, 1.2)
+			Fx.once("core", "debris_dust", at, 1.3)
 		end
 		if ready("drag_shake", 0.3) then shake(0.5) end
 		if H.dragged > 2.5 and not H.popped then
@@ -2751,7 +2751,7 @@ local function flight(h, dt)
 	Carry.dragging = state == "drag"
 	if Carry.held and not Carry.dragging then Carry.held.dragged = nil end
 	local under = Carry.dragging and coords(Carry.held.e)
-	S.blood.trail(under and {under[1], under[2], (ground_z(under) or g) + 0.03} or nil, S.time, len(S.vel) * dt)
+	S.blood.trail(under and {under[1], under[2], (ground_z(under) or g) + 0.03} or nil, S.time)
 	loop("drag1", Carry.dragging, 0.8)
 	local pitch_to, roll_to
 	local quick = clamp((spd - C.fast_speed) / max(S.TOP - C.fast_speed, 1), 0, 1)
