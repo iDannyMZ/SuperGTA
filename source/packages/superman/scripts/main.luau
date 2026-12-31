@@ -33,7 +33,7 @@ local DEFAULTS = {
 	powers = false, invincible = true, super_hp = false, no_knock = true, hp_bar = true, army = true, chatter = true, destruction = true, hud = true, crosshair = true, pose = true,
 	speed = 25, fast_speed = 85, hyper_speed = 220, up_speed = 18, volume = 0.85, laser = 1, fov = 60,
 	punch_force = 150, car_force = 600, throw_speed = 70, explosion = 0, big_explosion = 0,
-	solid = true, fly_pose = 3, super_speed = true, run_speed = 25, units = 1, dial_x = 98, dial_y = 98, dial_size = 100, hp_x = 22, hp_y = 98, hair_color = 2, calls = true, cfg_ver = 8,
+	solid = true, fly_pose = 3, super_speed = true, run_speed = 25, units = 1, dial_x = 98, dial_y = 98, dial_size = 100, hp_x = 22, hp_y = 98, hair_color = 2, calls = true, track = true, cfg_ver = 8,
 	auto_menu = false,
 	laser_range = 10000, vehicle = 1, blast_force = 50, cam_lock = 1, stages = 5, sonic = true,
 	heat_mode = 1, target_who = 1, target_by = 1, auto_lock = 1, language = 1, idle_pose = 1, laser_pose = 1,
@@ -663,6 +663,8 @@ S.CALM_SPEED = 35
 S.LOOSEN = 0.3
 S.LIMP_MAX = 80
 S.rising = careful("TASK::IS_PED_GETTING_UP", "h->b")
+S.drops = careful("PED::IS_PED_FALLING", "h->b")
+function S.aloft(h) return nat("ENTITY::IS_ENTITY_IN_AIR", "h->b", h) == true or S.drops(h) == true end
 S.wake_up = careful("TASK::CLEAR_PED_TASKS", "h,b,b->")
 S.ask_limp = careful("PED::_REQUEST_RAGDOLL_FOR_PED", "h,buf->b")
 function S.relax(h)
@@ -722,7 +724,7 @@ end
 function S.tumble_tick(h, v)
 	local s = S.tumble
 	if not s then
-		if (S.arc and -v[3] or len(v)) < S.RAG_SPEED or S.coast and S.coast.held or not S.coast and nat("ENTITY::IS_ENTITY_IN_AIR", "h->b", h) ~= true or S.in_water(h) == true
+		if (S.arc and -v[3] or len(v)) < S.RAG_SPEED or S.coast and S.coast.held or not S.coast and not S.aloft(h) or S.in_water(h) == true
 			or nat("PED::IS_PED_IN_ANY_VEHICLE", "h,b->b", h, true) == true then return end
 		S.tumble = {t = S.time, v = v}
 		if Carry.held then Carry.release() end
@@ -736,6 +738,7 @@ function S.tumble_tick(h, v)
 		vise.log(string.format("superman: falls as a ragdoll after %.2f s%s", S.time - s.t, s.asked and ", asked" or ""))
 	elseif not s.limp and not s.asked and S.time - s.t > 0.05 then
 		s.asked = true
+		if S.drops(h) == true then S.wake_hard(h, false, false) end
 		S.relax(h)
 	end
 	if limp and s.keep and S.time < s.keep and len(v) > len(s.after) + 3 then
@@ -744,7 +747,9 @@ function S.tumble_tick(h, v)
 	end
 	local turn, at = sub(v, s.v), coords(h)
 	local power, along = len(turn), len({v[1], v[2], 0})
-	s.free = s.limp and not limp and (s.free or S.time) or nil
+	local drops = s.limp and not limp and v[3] < -8
+	if drops and ready("relax", 1) then S.relax(h) end
+	s.free = s.limp and not limp and not drops and (s.free or S.time) or nil
 	if at and not s.free and (s.limp or S.coast and not S.coast.held) then
 		local skip = {Anchor.object() or false}
 		local low, up = S.cast(add(at, {0, 0, 0.3}), add(at, {0, 0, -1.2}), h, skip, 81)
@@ -810,6 +815,15 @@ end
 function S.floor(p, h, deep)
 	local q = S.cast({p[1], p[2], p[3] + 0.5}, {p[1], p[2], p[3] - deep}, h, {Anchor.object() or false}, 81)
 	return q and q[3] or ground_z(p)
+end
+local sunk = require("@/floor")
+function S.fetch(h)
+	local at = sunk(coords(h) or {0, 0, 0}, S.aloft(h), S.time, function(a, b) return S.cast(a, b, h, {}, 81) end)
+	if not at then return end
+	vise.log("superman: pushed through the ground, back up")
+	S.tumble_off(h)
+	nat("ENTITY::SET_ENTITY_COORDS_NO_OFFSET", "h,v3,b,b,b,f32->", h, at[1], at[2], at[3], false, false, false, 0.0)
+	nat("ENTITY::SET_ENTITY_VELOCITY", "h,v3->", h, 0, 0, 0)
 end
 local function kneel(h, at)
 	freeze(h, true)
@@ -902,7 +916,7 @@ function S.run_off(vel)
 end
 function S.can_run(h, e, way)
 	return C.super_speed and not S.flying and abs(way[3]) < 3 and len(way) < 150 and not S.flies(e)
-		and len(Moves.reach.velocity(e)) < 15 and nat("ENTITY::IS_ENTITY_IN_AIR", "h->b", h) ~= true and S.swims(h) ~= true
+		and len(Moves.reach.velocity(e)) < 15 and not S.aloft(h) and S.swims(h) ~= true
 end
 local LAUNCH_S, BRAKE_S = 0.42, 1.7
 S.TOP, S.GEARS = 536.4, 5
@@ -1024,6 +1038,7 @@ local function take_off(h, from_ground, charged, pose)
 	if nat("PED::IS_PED_GETTING_INTO_A_VEHICLE", "h->b", h) == true then S.wake_hard(h, false, false) end
 	S.run_off()
 	local loose = S.coast ~= nil or S.tumble ~= nil and S.tumble.limp
+	if not loose and S.drops(h) == true then S.wake_hard(h, false, false) end
 	S.righting = nil
 	if S.tumble and S.tumble.limp and S.hangs(h) then
 		local q, hips = S.hangs(h)
@@ -1075,6 +1090,8 @@ local function powers(on)
 	save()
 	if on then
 		S.peak_hp = nat("ENTITY::GET_ENTITY_HEALTH", "h->i32", h) or 0
+		local v = Moves.reach.velocity(h)
+		if len(v) > 8 and nat("PED::IS_PED_RAGDOLL", "h->b", h) == true then S.tumble = {t = S.time, v = v, asked = true} end
 		if S.guarded() then protect(h, true) end
 		snd("glowingEyes_on", 2)
 		S.eyes_idx, S.eye_try = nil, 0
@@ -1087,15 +1104,21 @@ local function powers(on)
 		S.lock, S.flare, S.call = nil, nil, nil
 		S.caller.clear()
 		if S.flying then land(h, false) end
+		local v = S.coast or S.tumble
+		v = v and v.v
+		S.sent = v and {mul(v, min(1, S.LIMP_MAX / max(len(v), 1))), S.time + 0.2}
 		S.coast_off(h) S.tumble_off(h) S.undaze(h) S.steady(h) S.view_off()
 		Carry.release() table.clear(Carry.thrown)
 			stop_loops()
 		S.wreck.clear()
 		Fx.stop_all() NibFx.stop_all() Trail.clear()
 		S.heat, S.eyes = false, false
-		protect(h, false) S.toughen(h, false) S.firm(h, false)
+		local car = Carry.under_car()
+		protect(h, car) S.toughen(h, false) S.firm(h, false)
+		if car then vise.timer.after(1500, function() if not C.powers and exists(h) then protect(h, false) end end) end
 		if S.breath then S.breath = nil S.breathe(h, 30.0) end
 		set_pose(nil)
+		if v and len(v) > 8 then S.relax(h) end
 	end
 	vise.log("superman: powers " .. (on and "ON" or "OFF"))
 end
@@ -1339,14 +1362,14 @@ function S.police(at)
 	if who ~= (S.sent or 0) then
 		S.sent = who
 		S.send_police(S.ped, who, 0)
-		if S.six then S.spotted(S.ped, 0) end
+		if S.six and C.track then S.spotted(S.ped, 0) end
 		vise.log("superman: sent after him: " .. (who == 0 and "the place's own" or who == 0x18B7D4A4 and "the city police" or "the military base"))
 	end
 	local any, dead = People.died(at, 120)
 	if S.flying or S.heat or any or n > (S.wanted or 0) then S.shown = S.time end
 	if (n > 0) ~= ((S.wanted or 0) > 0) then if n > 0 then S.hunt(S.ped, 1) else S.unhunt(S.ped) end end
 	S.wanted = n
-	if n >= 5 and S.time - (S.shown or -99) < 60 then
+	if C.track and n >= 5 and S.time - (S.shown or -99) < 60 then
 		if ready("dispatch", 2) then S.spotted(S.ped, 0) end
 		if C.chatter and ready("radio", 20) then S.report_at(at[1], at[2], at[3]) end
 	end
@@ -2058,7 +2081,7 @@ function S.hop_tick(h)
 	if S.flying or t > 1.2 then
 		if not S.flying and not o.took then o.lost += 1 vise.log("superman: the game did not take the jump") end
 		S.hop_t = nil
-	elseif t > 0.05 and (nat("ENTITY::IS_ENTITY_IN_AIR", "h->b", h) == true or at and o.z and at[3] > o.z + 0.15) then
+	elseif t > 0.05 and (S.aloft(h) or at and o.z and at[3] > o.z + 0.15) then
 		if not o.took then o.took = true vise.log("superman: a tap of Space is still a jump") end
 		S.hop_t = nil
 	elseif t < 0.12 then press_next(0, vise.joaat("INPUT_JUMP"), 1.0) end
@@ -2888,7 +2911,7 @@ function S.falls(h)
 	if S.flying then return false end
 	if S.down() then return true end
 	local _, _, z = nat("ENTITY::GET_ENTITY_VELOCITY", "h,i32->v3", h, -1)
-	return z ~= nil and z < -7 and nat("ENTITY::IS_ENTITY_IN_AIR", "h->b", h) == true and nat("PED::IS_PED_IN_ANY_VEHICLE", "h,b->b", h, true) ~= true
+	return z ~= nil and z < -7 and S.aloft(h) and nat("PED::IS_PED_IN_ANY_VEHICLE", "h,b->b", h, true) ~= true
 end
 function S.end_ways(p)
 	S.run_off() S.coast_off(p) S.steady(p) S.view_off()
@@ -2943,7 +2966,7 @@ function S.coast_tick(h, dt)
 	local flat = v[1] ^ 2 + v[2] ^ 2
 	local met = t > 0.2 and x and flat > 9 and x * v[1] + y * v[2] < flat * 0.4
 	c.met = met and (c.met or 0) + 1 or 0
-	if c.met > 2 or limp and S.time - c.limp > 0.3 or t > 0.2 and nat("ENTITY::IS_ENTITY_IN_AIR", "h->b", h) ~= true and not limp
+	if c.met > 2 or limp and S.time - c.limp > 0.3 or t > 0.2 and not S.aloft(h) and not limp
 		or S.in_water(h) == true or t > 30 or nat("PED::IS_PED_IN_ANY_VEHICLE", "h,b->b", h, true) == true then
 		if S.in_water(h) == true then S.falls_in(h, len(c.v)) end
 		S.coast = nil
@@ -2979,7 +3002,7 @@ local function ground(h, dt)
 		if S.tumble or S.coast then S.plough(h, {vx, vy, vz}) else S.ploughed = nil end
 	end
 	if S.coast and S.coast_tick(h, dt) then return 0 end
-	if S.arc and not S.coast and nat("ENTITY::IS_ENTITY_IN_AIR", "h->b", h) ~= true then S.arc = nil end
+	if S.arc and not S.coast and not S.aloft(h) then S.arc = nil end
 	if S.woozy_t and S.time > S.woozy_t then S.steady(h) end
 	if S.dazed and S.time > S.dazed and not S.tumble then S.undaze(h, true) end
 	local spd = S.coast and len(S.coast.v) or nat("ENTITY::GET_ENTITY_SPEED", "h->f32", h) or 0
@@ -3001,7 +3024,7 @@ local function ground(h, dt)
 	elseif S.super_run and C.super_speed and not S.gun and not S.down() and S.time > (S.run_wait or 0) then
 		local a = clamp((key(K.w) and 1 or 0) - (key(K.s) and 1 or 0) + pad_axis("LY"), -1, 1)
 		local b = clamp((key(K.d) and 1 or 0) - (key(K.a) and 1 or 0) + pad_axis("LX"), -1, 1)
-		if abs(a) + abs(b) > 0.3 and (S.sprint or nat("ENTITY::IS_ENTITY_IN_AIR", "h->b", h) ~= true and S.swims(h) ~= true) then
+		if abs(a) + abs(b) > 0.3 and (S.sprint or not S.aloft(h) and S.swims(h) ~= true) then
 			local _, _, y = cam()
 			way, top = norm({-sin(y) * a + cos(y) * b, cos(y) * a + sin(y) * b, 0}), C.run_speed
 		end
@@ -3123,6 +3146,8 @@ vise.on_tick(function(dt)
 	if not GameMenu.open and not S.wheel and (pressed(K.powers, true) or S.pad_new("powers")) then powers(not C.powers) end
 	if not C.powers then
 		if S.flying then land(h, false) end
+		local g = S.sent
+		if g and S.time < g[2] then nat("ENTITY::SET_ENTITY_VELOCITY", "h,v3->", h, g[1][1], g[1][2], g[1][3]) else S.sent = nil end
 		if S.bridge_on then S.bridge_on = false Bridge.clear(h) end
 		S.unblur()
 		return
@@ -3220,7 +3245,7 @@ vise.on_tick(function(dt)
 					vise.log(string.format("superman: off the ground at %.0f m/s%s", s.v, on and ", into fast flight" or ""))
 				end
 				local c = S.coast
-				local air = c ~= nil or nat("ENTITY::IS_ENTITY_IN_AIR", "h->b", h) == true
+				local air = c ~= nil or S.aloft(h)
 				local x, y, z = nat("ENTITY::GET_ENTITY_VELOCITY", "h,i32->v3", h, -1)
 				if c then x, y, z = c.v[1], c.v[2], c.v[3] end
 				if not s and not c then S.no_jump(h) end
@@ -3292,8 +3317,8 @@ vise.on_tick(function(dt)
 				else snd("sonic_boom_v2", 1.4) snd("sentry_tk_shockwave1", 0.7) end
 				vise.log(string.format("superman: launched, charge %.2f", k))
 			end
-		elseif S.holds_on() and nat("ENTITY::IS_ENTITY_IN_AIR", "h->b", h) ~= true and S.swims(h) ~= true and not (S.coast or S.sprint or S.tumble) then S.charge, S.charge_by = S.time, "key"
-		elseif (pad_hit("dive") or pressed(K.fly)) and nat("ENTITY::IS_ENTITY_IN_AIR", "h->b", h) ~= true then
+		elseif S.holds_on() and not S.aloft(h) and S.swims(h) ~= true and not (S.coast or S.sprint or S.tumble) then S.charge, S.charge_by = S.time, "key"
+		elseif (pad_hit("dive") or pressed(K.fly)) and not S.aloft(h) then
 			if pad_hit("dive") then if not S.down() and S.swims(h) ~= true then S.charge, S.charge_by = S.time, "pad" end
 			elseif not (tapped or S.coast or S.sprint or S.tumble and S.tumble.limp) and not (S.steered and K.fly == 0x20) and S.swims(h) ~= true then S.charge, S.charge_by = S.time, "key" end
 		end
@@ -3308,7 +3333,7 @@ vise.on_tick(function(dt)
 			if S.flying then S.pos, S.yaw, S.last_yaw, S.vel, S.pitch, S.roll = M.pos, M.yaw, M.yaw, M.vel or {0, 0, 0}, 0, 0 end
 			if S.flying and M.ride and Moves.now ~= M and not (S.back_on == M.target and S.hold(h, M.target, false)) then S.beside = {e = M.target, until_t = S.time + 4} end
 		elseif S.flying then S.beam = nil spd = flight(h, dt)
-		else S.beam = nil spd = ground(h, dt) end
+		else S.beam = nil spd = ground(h, dt) S.fetch(h) end
 		S.view_tick(h, dt)
 		for _, v in pairs(S.pads) do local _, with = Def.pad_parts(v) if with > 0 and S.pad_button(with) > 0.5 then S.keep_pad() break end end
 		local click = pressed(K.punch)

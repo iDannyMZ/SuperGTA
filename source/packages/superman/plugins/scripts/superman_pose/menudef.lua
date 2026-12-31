@@ -1,6 +1,6 @@
 --!nocheck
 local D = {}
-D.NAME, D.VERSION, D.AUTHOR = "SuperGTA", "v1.3.1", "DannyMZ"
+D.NAME, D.VERSION, D.AUTHOR = "SuperGTA", "v1.3.2", "DannyMZ"
 D.PUBLIC = true
 D.ROWS = 12
 D.THANKS = {"Willy Tha Pooh", "tongtong525"}
@@ -109,6 +109,7 @@ D.PAGES = {
 		{"car_force", "Punch force: cars", "num", min = 100, max = 3000, step = 50, about = "How far a punch throws a car"},
 		{"throw_speed", "Throw speed", "num", min = 20, max = 200, step = 5, speed = true, about = "How fast people and cars leave his hands"},
 		{"calls", "People call the police", "toggle", about = "Whoever sees him kill may phone the police. Off: only the police themselves notice"},
+		{"track", "Police tracking at 5 stars", "toggle", about = "From 5 stars on the police always know where he is. Off: he can escape them"},
 		{"army", "Military at 6 stars", "toggle", about = "A 7th star: tanks, helicopters, jets and soldiers join the police"},
 		{"six_now", "Get 6 stars now", "act", about = "The whole police after you at once, and the military if it is on"},
 		{"chatter", "Police chatter", "toggle", about = "The game's own police scanner, yours while the powers are on"},

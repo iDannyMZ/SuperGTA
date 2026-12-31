@@ -808,6 +808,15 @@ local function sweep(t, from, to)
 		end
 	end
 end
+local function stand(H)
+	if H.age < 0.2 or clock < (H.up_t or 0) or H.swing or H.act or flying(H.owner) then return end
+	H.up_t = clock + 0.8
+	local o = H.owner
+	local hd, at = tag_at(o, HEAD), coords(o)
+	if not (hd and at) or hd[3] - at[3] > 0.3 or nat("PED::IS_PED_RAGDOLL", "h->b", o) == true or nat("ENTITY::IS_ENTITY_IN_AIR", "h->b", o) == true
+		or nat("ENTITY::IS_ENTITY_IN_WATER", "h->b", o) == true then return end
+	nat("PAD::SET_CONTROL_VALUE_NEXT_FRAME", "i32,u32,f32->b", 0, vise.joaat("INPUT_DUCK"), 1.0)
+end
 function Carry.tick(dt)
 	dt = clamp(dt or 0.016, 0.001, 0.1)
 	clock += dt
@@ -833,6 +842,7 @@ function Carry.tick(dt)
 			if not Carry.held then return end
 			keep_clips(H)
 			reach_out(H)
+			stand(H)
 			if H.swing and clock >= H.swing.at then send(H.swing.dir, H.swing.vel) end
 			local a = H.act
 			if a and not a.landed and clock >= a.hit then
