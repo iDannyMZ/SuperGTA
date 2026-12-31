@@ -1,6 +1,6 @@
 --!nocheck
 local D = {}
-D.NAME, D.VERSION, D.AUTHOR = "SuperGTA", "v1.3.2", "DannyMZ"
+D.NAME, D.VERSION, D.AUTHOR = "SuperGTA", "v1.4.0", "DannyMZ"
 D.PUBLIC = true
 D.ROWS = 12
 D.THANKS = {"Willy Tha Pooh", "tongtong525"}
@@ -100,6 +100,7 @@ D.PAGES = {
 		{"sonic", "Sonic boom", "toggle", about = "A ring of mist ahead of him at every speed stage"},
 		{"fly_pose", "Fast flight pose", "choice", options = D.FLY, about = "How he holds himself in fast flight"},
 		{"idle_pose", "Hover pose", "choice", options = D.IDLE, about = "How he floats. By itself: ready to fight, it changes at 4 stars and when badly hurt"},
+		{"old_anims", "Old animations", "toggle", about = "Flies and floats with the animations from before version 1.3"},
 	}},
 	{id = "p_combat", title = "COMBAT", rows = {
 		{"auto_lock", "Automatic lock-on", "choice", options = D.AUTO, about = "Locks on without a key press. The lock-on key lets go"},

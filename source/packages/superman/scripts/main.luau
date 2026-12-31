@@ -36,7 +36,7 @@ local DEFAULTS = {
 	solid = true, fly_pose = 3, super_speed = true, run_speed = 25, units = 1, dial_x = 98, dial_y = 98, dial_size = 100, hp_x = 22, hp_y = 98, hair_color = 2, calls = true, track = true, cfg_ver = 8,
 	auto_menu = false,
 	laser_range = 10000, vehicle = 1, blast_force = 50, cam_lock = 1, stages = 5, sonic = true,
-	heat_mode = 1, target_who = 1, target_by = 1, auto_lock = 1, language = 1, idle_pose = 1, laser_pose = 1,
+	heat_mode = 1, target_who = 1, target_by = 1, auto_lock = 1, language = 1, idle_pose = 1, laser_pose = 1, old_anims = false,
 }
 DEFAULTS.hud = false
 local RESET = {[1] = {"explosion", "big_explosion"}}
@@ -618,7 +618,7 @@ S.swims = careful("PED::IS_PED_SWIMMING", "h->b")
 S.in_water, S.breathe = careful("ENTITY::IS_ENTITY_IN_WATER", "h->b"), careful("PED::SET_PED_MAX_TIME_UNDERWATER", "h,f32->")
 local function set_pose(state, blend)
 	if S.pose_state == state then return end
-	S.pose_state = state
+	S.pose_state, S.posed_t = state, S.time
 	Poses.apply(S.ped, pose_id(S.ped), C.pose and state or nil, blend)
 end
 function S.smash(p, n, v)
@@ -637,7 +637,6 @@ function S.crack(p, n, v)
 	local s = clamp(v / 12, 1, 2.5)
 	NibFx.play("ground_break", p, clamp(s / 2.5, 0.5, 1), n)
 	Fx.once("exp_core", "mtl_exp_concrete", p, 0.5 * s, n)
-	Fx.once("core", "debris_dust", p, 1.2 * s, n)
 	snd("explode_ground1", clamp(v / 30, 0.5, 1), p) snd("head_ground_smash", 0.8, p)
 end
 function S.breaks(e, at, v, reach)
@@ -887,7 +886,7 @@ local function land(h, hard, impact, fall, gently)
 	loop("fastFlight_loop", false) loop("fasterFlight_loop", false)
 	S.mode = "ground"
 	if coast and coast.held and S.arc then set_pose("fall") elseif not (coast and coast.held) then set_pose(nil) end
-	if coast and coast.held and S.lies(was) then coast.flat = true set_pose("hover", S.LOOSEN) end
+	if coast and coast.held and S.lies(was) then coast.flat, coast.tip = true, not Poses.air(was) set_pose("hover", S.LOOSEN) end
 	if fall and not (coast.held and (coast.flat or len(S.vel) > S.LIMP_MAX * 1.4)) then S.go_limp(h) end
 	if hard then
 		local at = impact and S.pos or coords(h) or listener
@@ -1534,7 +1533,7 @@ local function arrive(h, dash)
 	if dash.door then return vehicle(h, dash.e, true, dash.foot) end
 	if dash.grab then
 		if S.sprint then S.run_off() end
-		if dash.tail then return S.heavy.take(h, dash.e) end
+		if dash.tail then return S.heavy.take(h, dash.e, S.yaw) end
 		if S.hold(h, dash.e, dash.below) then if dash.rip then S.cling.rip(Driver.pilot(dash.e)) end return end
 		S.grab(h, dash.e)
 		local g = dash.foot and S.flying and S.floor(S.pos, h, 4)
@@ -1574,9 +1573,8 @@ local function punch(h)
 	local H = Carry.held
 	if H and H.tail then return S.heavy.wind() end
 	if H then return ((H.gentle or Carry.tackling and not H.body and not H.popped) and Carry.strike or Carry.throw)(dir, S.flying and S.vel or nil) end
-	local to = S.lock or S.cling.e or S.beside and S.beside.e or S.look
-	S.back_on = S.cling.e
-	if S.cling.e then S.get_off(h) end
+	if S.cling.e then return S.cling.strike() end
+	local to = S.lock or S.beside and S.beside.e or S.look
 	if not (to and coords(to)) then
 		local flat = S.flying and dir or norm({dir[1], dir[2], 0})
 		to = not S.lies(S.pose_state) and not Carry.held and in_front(h, flat, 3) or select(2, aim(80)) or select(2, aim(300, true))
@@ -1749,6 +1747,8 @@ function S.face(h, to, dt)
 		for i = 1, 2 do a[i] = abs(a[i]) < 1 and 0 or a[i] * (1 - k) end
 	end
 	local r = {a[1] / 2, 0, a[2] / 2}
+	if S.flying and (S.flows or S.dash) then S.body.look = {r[1], r[3]} return end
+	S.body.busy = true
 	Poses.turns(h, {skel_spine3 = {0, 0, 5 * j}, skel_neck0 = {0, 0, 7 * j}, skel_neck_1 = {r[1], 0, r[3] + 4 * j}, skel_head = {r[1], 0, r[3] - 16 * j}}, 200)
 end
 function S.blast_wave(p, met)
@@ -2325,10 +2325,7 @@ function S.damp(v, a, want, w, dt)
 end
 S.body = require("@/flow")
 S.OPEN_S, S.PUSH_S = 0.95, 0.85
-function S.banks(sd, swing, turning)
-	local x = sd * 0.2 - swing * 0.7 - turning * 0.17
-	return 0.62 * math.tanh(x * abs(x) / (abs(x) + 0.12) / 0.62)
-end
+function S.banks(turning) return -84 * RAD * math.tanh(turning / 1.7) end
 function S.lies(state) return Poses.flat(state) or state == "launch" and S.rushed == true end
 function S.blend(was, to)
 	local stops = was == "brake" or was == "brake2"
@@ -2351,20 +2348,27 @@ function S.fly_cam(h, dir, far)
 		local p = S.cast(S.pos, add(S.pos, mul(dir, -5.5 - back)), h, skip, 81)
 		if p then back, near = clamp(len(sub(p, S.pos)) - 5.5, 0, back), 1 end
 	end
-	return 1 + floor(clamp(S.roll * 0.2 / RAD, -15, 15) * 10 + 500.5) + 1000 * floor(back * 10 + 0.5) + 100000 * near + keep
+	return 1 + floor(clamp(S.roll * 0.16 / RAD, -15, 15) * 10 + 500.5) + 1000 * floor(back * 10 + 0.5) + 100000 * near + keep
 end
 S.cling = require("@/cling")
 S.cling.setup({nat = nat, cast = S.cast, size = Moves.reach.size, anchor = Anchor, quat = S.quat, unquat = S.unquat, pilot = Driver.pilot, heli = S.wreck.is_heli, is_air = S.wreck.is_air, speed = Moves.reach.velocity, water = FlightFx.water_z, blind = function() return S.ray_ok == false end,
-	ripped = function(what, h, e, who) return Driver[what](h, e, who) end})
+	ripped = function(what, h, e, who) return Driver[what](h, e, who) end,
+	struck = function(e, at, dir, n, last)
+		S.crime_t, S.crime_e = S.time, e
+		S.wreck.pound(e, at, dir, n, last and C.destruction, function()
+			if not (S.shielded[S.ped] or S.reserve) then nat("ENTITY::SET_ENTITY_PROOFS", "h,i32,b->", S.ped, 4, true) vise.timer.after(1500, function() if not (S.shielded[S.ped] or S.reserve) then nat("ENTITY::SET_ENTITY_PROOFS", "h,i32,b->", S.ped, 0, false) end end) end
+		end)
+	end})
 function Carry.on() return S.cling.e or S.left_t and S.time < S.left_t and S.left end
 S.by_door = S.cling.by_door
+Carry.quat, Carry.unquat = S.quat, S.unquat
 S.holds = S.cling.flies
 function S.hold(h, e, below)
 	if not (S.flying and S.holds(e)) then return false end
 	local anchored = Anchor.holding()
 	Anchor.rot_scale = rot_deg and (1 / RAD) or 1
 	if not anchored or not S.cling.start(h, e, S.by_door(e), below, S.vel) then vise.log("superman: no hold on it: " .. (anchored and "no hull found" or "he is not anchored")) return false end
-	S.dash, S.beside, S.back_on, S.boost, S.lift_t, S.caught, S.cut, S.spun = nil, nil, nil, nil, nil, nil, nil, nil
+	S.dash, S.beside, S.boost, S.lift_t, S.caught, S.cut, S.spun = nil, nil, nil, nil, nil, nil, nil
 	S.aloft_t = S.time + 0.4
 	snd("pickup_ped_weapon1", 0.8)
 	vise.log("superman: holds on to an aircraft")
@@ -2392,14 +2396,15 @@ function S.hold_on(h, dt, vert, dir)
 		S.get_off(h, 5)
 		return
 	end
-	local _, _, z = nat("ENTITY::GET_ENTITY_ROTATION", "h,i32->v3", h, 2)
+	local p, _, z = nat("ENTITY::GET_ENTITY_ROTATION", "h,i32->v3", h, 2)
+	if not S.veil or abs(p or 0) > (rot_deg and 20 or 0.35) then S.lay_t = S.time + 0.3 end
 	S.pos, S.vel = coords(h) or S.pos, Moves.reach.velocity(S.cling.e)
 	S.yaw = z and (rot_deg and z * RAD or z) or S.yaw
-	S.last_yaw, S.pitch, S.roll, S.nose, S.turning, S.slip, S.slipping = S.yaw, 0, 0, 0, 0, nil, nil
+	S.last_yaw, S.pitch, S.roll, S.nose, S.turning = S.yaw, 0, 0, 0, 0
 	S.gear, S.rush_t, S.rushed, S.pushed_on, S.hyper, S.brake_t, S.flows, S.mode = 0, nil, false, nil, false, nil, nil, "hover"
 	S.flown, S.acc = S.vel, {0, 0, 0}
 	S.cam_way = S.fly_cam(h, dir, true)
-	local calm = S.by_door(S.cling.e) and not S.wreck.is_heli(S.cling.e) and not state:find("_")
+	local calm = S.by_door(S.cling.e) and not S.wreck.is_heli(S.cling.e) and not state:find("_") and S.time > S.lay_t
 	if calm then S.see_door({sin(S.yaw), -cos(S.yaw)}, dt) end
 	S.veil = S.veil or {e = S.cling.e, age = 1, t = 0}
 	local eye = Carry.view()
@@ -2423,17 +2428,6 @@ function S.thump(at, k)
 	if not (S.flows and S.flows.fast) or not ready("thump", 0.5) then return end
 	local d = at and sub(at, S.pos) or {0, 0, 0}
 	S.body.bump(d[1] * cos(S.yaw or 0) + d[2] * sin(S.yaw or 0) > 0 and -1 or 1, k)
-end
-function S.layers(m, g)
-	m.brace = not m.fast and not S.under and S.time - (S.wall_t or -9) < 0.2 and 1 or 0
-	if not m.fast then return m end
-	local t = S.turning or 0
-	m.v, m.carve = len(S.vel), math.sign(t) * clamp((abs(t) - 0.7) / 2, 0, 0.6)
-	if S.under then m.swim = 1 return m end
-	local floor = S.over_water and S.sea or g
-	local high = floor and S.pos[3] - 1 - floor or 99
-	m.skim = clamp((10 - high) / 7, 0, 1) * clamp(1.4 - 3 * abs(S.pitch), 0, 1)
-	return m
 end
 local function flight(h, dt)
 	local smooth = true
@@ -2487,7 +2481,7 @@ local function flight(h, dt)
 	S.boomed = stage
 	local speed = launching and (S.rushed and S.reached or smooth and C.speed + max(0, C.fast_speed - C.speed) * 0.3 or C.speed * 0.6) or S.hyper and C.hyper_speed + max(0, S.TOP - C.hyper_speed) * (S.gear - 2) / (S.GEARS - 2) or (fast and C.fast_speed or C.speed)
 	if not launching then S.reached = speed end
-	local want, there
+	local want, there, carves
 	if go then
 		go.to = go.door and Driver.door(go.e) or go.tail and S.heavy.goal(go.e) or go.grab and S.holds(go.e) and S.cling.goal(h, go.e, S.by_door(go.e), go.below) or nil
 		go.over = go.to and ((go.door or go.grab and not (go.tail or go.below)) and S.wreck.is_heli(go.e) and Driver.under(go, S.pos) or go.door and not S.wreck.is_air(go.e) and Driver.over(go, S.pos)
@@ -2496,12 +2490,15 @@ local function flight(h, dt)
 		want, d = Moves.reach.steer(go, S.pos, S.vel, dt, C.hyper_speed)
 		there, go.d = d < (go.door and 1.2 or 0.9) and not go.over, d
 		go.eta = d / max(len(S.vel), 1)
-		if go.door and d < 9 or go.grab and go.to and S.wreck.is_air(go.e) and not S.wreck.is_heli(go.e) and S.by_door(go.e) then S.see_door(Driver.side(go.e), dt) end
+		if go.door and d < 9 then S.see_door(Driver.side(go.e), dt) end
 	else
 		local hl = sqrt(f * f + sd * sd)
 		if hl > 1 then f, sd = f / hl, sd / hl end
 		want = add(add(mul(dir, f * speed), mul(right, sd * speed * 0.6)), {0, 0, vert * C.up_speed})
+		carves = smooth and fast and S.rushed and not (Carry.facing() or S.heavy.state or Carry.held and not Carry.held.ped)
+		if carves then want = S.steer(want, yaw, dt) end
 	end
+	if not carves then S.carves = nil end
 	if S.boost then
 		if S.boost.hold then
 			S.boost.t = S.time
@@ -2535,7 +2532,7 @@ local function flight(h, dt)
 		if into > 0 then S.vel = add(S.vel, mul(n, into)) end
 		S.acc = add(S.acc, mul(n, max(0, -dot(S.acc, n))))
 		if n[3] < -0.3 then S.boost = nil end
-		if ram and into > 25 and abs(n[3]) < 0.6 and ready("wall", 0.6) then
+		if ram and not S.pane and into > 25 and abs(n[3]) < 0.6 and ready("wall", 0.6) then
 			S.smash(add(nextp, mul(n, -0.5)), n, into) S.thump(sub(S.pos, n), 1)
 			shake(0.5)
 		end
@@ -2545,6 +2542,7 @@ local function flight(h, dt)
 	if C.solid and spd > 0.01 then
 		local skip = {Anchor.object() or false, Carry.held and Carry.held.e or false}
 		local walls
+		S.pane = false
 		local hits = slow and not S.hulled and 83 or 81
 		nextp, walls = Solid.block(S.pos, nextp, (S.mode == "fast" or S.mode == "hyper") and 0.9 or 0.5, function(a, b)
 			local p, n, e, back = S.cast(a, b, h, skip, hits)
@@ -2559,15 +2557,21 @@ local function flight(h, dt)
 				S.backs = (S.backs or 0) + 1
 				vise.log(string.format("superman: flew into the back of a surface at %.1f %.1f %.1f", p[1], p[2], p[3]))
 			end
+			S.pane = S.pane or e and (is_veh(e) or nat("ENTITY::IS_ENTITY_ATTACHED", "h->b", e) == true)
 			return p, n, e, back
 		end)
-		for _, n in ipairs(walls) do met(n) end
+		local head
+		for _, n in ipairs(walls) do met(n) head = head or ram and not go and abs(n[3]) < 0.6 and -dot(want, n) > 0.7 * len(want) end
+		if head then S.butts, S.butt_t = S.butts or S.time, S.time elseif S.time - (S.butt_t or 0) > 0.3 then S.butts = nil end
+		if S.butts and S.time - S.butts > 0.4 then S.gear, S.butts = 0, nil end
 		S.jam = slow and not S.hulled and len(want) > 1 and len(sub(nextp, S.pos)) < len(want) * dt * 0.15 and (S.jam or 0) + dt or 0
 		if S.jam > 0.4 then S.jam, S.hulled = 0, S.in_body(S.pos) end
 	end
-	if C.solid and not ram and not S.hulled then for e, v in pairs(People.list) do
-		if v.car and v.at and len(sub(v.at, S.pos)) < 14 and not (go and go.door and go.e == e) and not (Carry.held and Carry.held.e == e)
-			and exists(e) and not S.wreck.is_air(e) and len(Moves.reach.velocity(e)) > 0.5 then nextp, S.vel = Moves.reach.shove(e, S.pos, nextp, S.vel, dt) end
+	if fast then People.add_car(Moves.reach.ahead(S.pos, S.vel), S.time) end
+	if C.solid and not S.hulled then for e, v in pairs(People.list) do
+		local big = v.car and v.long and len(v.long) > 12 and exists(e) and S.wreck.is_air(e)
+		if v.car and v.at and (big or not ram) and len(sub(v.at, S.pos)) < (big and 60 + spd * 0.3 or 14) and not (go and (big or go.door) and go.e == e) and not (Carry.held and Carry.held.e == e)
+			and exists(e) and (big and S.heavy.had ~= e or not S.wreck.is_air(e) and len(Moves.reach.velocity(e)) > 0.5) then nextp, S.vel = Moves.reach.shove(e, S.pos, nextp, S.vel, dt) end
 	end end
 	if C.destruction then for e, v in pairs(People.list) do
 		if v.car and v.at and len(sub(v.at, S.pos)) < 14 and not (go and (go.door or go.grab) and go.e == e or Carry.held and Carry.held.e == e or S.heavy.had == e or not go and spared(e)) then
@@ -2586,7 +2590,7 @@ local function flight(h, dt)
 		nextp[3], S.vel[3] = max(nextp[3], min(w + 1, S.pos[3] + 8 * dt)), max(S.vel[3], 0)
 	end
 	if C.solid and S.ray_ok and g and g > nextp[3] then
-		local p, _, _, back = S.cast(nextp, {nextp[1], nextp[2], g + 1}, h, {Anchor.object() or false, Carry.held and Carry.held.e or false}, 81)
+		local p, _, _, back = S.cast(nextp, {nextp[1], nextp[2], g + 1}, h, {Anchor.object() or false, Carry.held and Carry.held.e or false}, 83)
 		if p and not back or not p and Carry.held then g = nil end
 	end
 	if g and vert < 0 and not (go or fast or deep or S.boost) then
@@ -2714,26 +2718,18 @@ local function flight(h, dt)
 		S.brake_t, S.brake_hard = S.time, (m == "hyper" or f < -0.2) and Poses.there("brake2")
 	end
 	local thrown = Carry.facing()
-	local swing, drift = 0, 0
 	local swung = ((yaw - (S.view_was or yaw)) + math.pi) % (2 * math.pi) - math.pi
 	if abs(swung) > max(0.3, 14 * dt) then swung = 0 end
 	local sees = swung / max(S.dt_was or dt, 0.001)
-	S.swings, S.view_was, S.dt_was = lerp({S.swings or 0, 0, 0}, {sees, 0, 0}, 1 - math.exp(-10 * dt))[1], yaw, dt
+	S.view_was, S.dt_was = yaw, dt
 	S.onward = lerp({S.onward or 0, 0, 0}, {sees, 0, 0}, 1 - math.exp(-20 * dt))[1]
-	if smooth and fast and not (go or thrown or Carry.held) and spd > 15 and hs > 0.2 * spd and want[1] ^ 2 + want[2] ^ 2 > 0.04 * dot(want, want) then
-		local function wrap(a) a = (a + math.pi) % (2 * math.pi) - math.pi return a, clamp((math.pi - abs(a)) / 1.2, 0, 1) end
-		local function side(a, k, most) local x, sure = wrap(a) return clamp(x * k, -most, most) * sure end
-		local sure = clamp((hs / spd - 0.2) / 0.4, 0, 1) * clamp((spd - 15) / 30, 0, 1)
-		local goes = math.atan2(-S.vel[1], S.vel[2])
-		swing = side(math.atan2(-want[1], want[2]) - goes, 1, 1.2) * sure
-		drift = S.heat and 0 or (side(goes - yaw, 0.25, 0.2) + clamp(S.swings * 0.17, -0.38, 0.38)) * sure
-	end
-	local dy = (thrown and math.atan2(-thrown[1], thrown[2]) or go and go.yaw or (mode == "hover" or mode == "fly") and not (Carry.held and not Carry.held.ped) and S.lock_yaw() or yaw + drift + S.onward * dt)
+	local dy = (thrown and math.atan2(-thrown[1], thrown[2]) or go and go.yaw or (mode == "hover" or mode == "fly") and not (Carry.held and not Carry.held.ped) and S.lock_yaw() or yaw + S.onward * dt)
 	local function near_to(a, b) return b + (a - b + math.pi) % (2 * math.pi) - math.pi end
 	S.yaw = near_to(S.yaw or dy, dy)
 	local from, k = near_to(S.yaw_to or dy, dy), S.heat and 22 or (thrown or fast) and 16 or 10
 	local r = (dy - from) / dt / k
 	S.yaw, S.yaw_to = dy - r + (S.yaw - from + r) * math.exp(-k * dt), dy
+	if S.carves then S.yaw, S.yaw_to = S.carves.yaw, S.carves.yaw end
 	yaw = S.heavy.yaw or S.yaw or yaw
 	S.yaw = yaw
 	local turn = yaw - (S.last_yaw or yaw)
@@ -2761,7 +2757,7 @@ local function flight(h, dt)
 	elseif Carry.tackling then state = Carry.lasered and "grablaser" or "tackle"
 	elseif S.heavy.state then state = S.heavy.state
 	elseif Carry.held then state = Carry.held.gentle and "gentle" or Carry.held.ped and "carry" or "lift"
-	elseif go and go.grab and not (go.tail or go.below or go.over) and go.d < 11 and S.cling.near(go.e) then state = S.cling.near(go.e)
+	elseif go and go.grab and go.to then state = S.cling.comes(go)
 	elseif S.dash and go and not (go.grab or go.door) and go.eta < 0.8 and Poses.there("strike") then state = "strike"
 	elseif fast and S.time - S.rush_t < (S.pushed_on and S.PUSH_S or S.OPEN_S) then state = S.pushed_on and "push" or "launch"
 	elseif mode == "fast" or mode == "hyper" then state = mode
@@ -2771,6 +2767,7 @@ local function flight(h, dt)
 		if S.time - (S.takeoff_t or -9) > 1.25 then S.opens = nil end
 		state = S.opens or mode == "fly" and "move" or "hover"
 	end
+	if C.old_anims then state = S.olden(C, state, yaw, go and rel or want, spd) end
 	Carry.dragging = state == "drag"
 	if Carry.held and not Carry.dragging then Carry.held.dragged = nil end
 	local under = Carry.dragging and coords(Carry.held.e)
@@ -2787,17 +2784,18 @@ local function flight(h, dt)
 		pitch_to = spd > 4 and math.atan2(lead[3], sqrt(lead[1] ^ 2 + lead[2] ^ 2)) or 0
 		if fast and not go then pitch_to += clamp(S.looks * 0.2, -0.45, 0.45) end
 		if not C.pose then pitch_to = (pitch_to - 90 * RAD) * clamp(spd / C.speed, 0, 1) end
-		roll_to = smooth and S.banks(sd, swing, S.turning) or clamp(-turn / dt * 0.45, -1.2, 1.2)
-		if smooth then S.rolls = (S.rolls or 0) + (roll_to - (S.rolls or 0)) * (1 - math.exp(-7 * dt)) roll_to = S.rolls end
+		roll_to = smooth and S.banks(S.turning) or clamp(-turn / dt * 0.45, -1.2, 1.2)
 	else
-		pitch_to, roll_to, S.rolls = clamp(math.asin(clamp((thrown or dir)[3], -1, 1)), -80 * RAD, 80 * RAD), 0, 0
+		pitch_to, roll_to = clamp(math.asin(clamp((thrown or dir)[3], -1, 1)), -80 * RAD, 80 * RAD), 0
 		if C.cam_lock == 2 and not thrown and not (Carry.held and not Carry.held.ped) then pitch_to = S.heat and pitch_to - clamp(pitch_to, -45 * RAD, 45 * RAD) or 0 end
 	end
 	Carry.leans = C.pose and (thrown or Carry.held and not Carry.held.ped) and true or false
 	if S.heavy.state then pitch_to, Carry.leans = 0, false end
 	if smooth and not Carry.leans then
-		local at = {S.pitch, S.roll or 0, 0}
-		at, S.tilting = S.damp(at, S.tilting or {0, 0, 0}, {pitch_to, roll_to, 0}, S.heat and not S.lies(state) and 16 or S.lies(state) and 12 or 7, dt)
+		local at, was = {S.pitch, S.roll or 0, 0}, S.tilting or {0, 0, 0}
+		local rolls, rolling = S.damp(at, was, {0, roll_to, 0}, 7, dt)
+		at, S.tilting = S.damp(at, was, {pitch_to, 0, 0}, S.heat and not S.lies(state) and 16 or S.lies(state) and 12 or 7, dt)
+		at[2], S.tilting[2] = rolls[2], rolling[2]
 		S.pitch, S.roll = at[1], at[2]
 	else
 		S.pitch += (pitch_to - S.pitch) * min(1, dt * (Carry.leans and 12 or 7))
@@ -2808,19 +2806,18 @@ local function flight(h, dt)
 	S.dip, S.dipping = S.damp(S.dip or {0, 0, 0}, S.dipping or {0, 0, 0}, {-min(1.5 * sinks, g and max(0, S.pos[3] - 2.5 - g) or 1.5), 0, 0}, 5, dt)
 	S.cam_way, S.flown = S.fly_cam(h, dir, smooth and (fast or lies)), S.vel
 	S.wide = smooth and lies and not Carry.held and not go and 6 + 14 * quick ^ 0.8 + 8 * clamp(S.flows and S.flows.push or 0, 0, 1) or 0
-	S.nose, S.nosing = S.damp({S.nose or 0, 0, 0}, S.nosing or {0, 0, 0}, {lies and not Carry.held and not go and S.NOSE * RAD * cos(S.pitch) * cos(S.roll) or 0, 0, 0}, 5, dt)
+	S.nose, S.nosing = S.damp({S.nose or 0, 0, 0}, S.nosing or {0, 0, 0}, {lies and not Carry.held and not go and not C.old_anims and S.NOSE * RAD * cos(S.pitch) * cos(S.roll) or 0, 0, 0}, 5, dt)
 	S.nose = S.nose[1]
-	S.slip, S.slipping = S.damp(S.slip or {0, 0, 0}, S.slipping or {0, 0, 0}, {smooth and fast and lies and not (go or S.heat or Carry.held) and 0.3 * math.tanh(S.turning * 0.4) or 0, 0, 0}, 4.5, dt)
 	local by = S.brake_t and clamp((S.time - S.brake_t) / BRAKE_S, 0, 1) or 1
 	local function half(a, b) return go and a or a * 0.55 + b * 0.45 end
 	local fx, fy = -sin(yaw), cos(yaw)
-	S.flows = smooth and C.pose and not (Carry.held or go or Carry.move() or Moves.now) and {fast = lies, pose = C.fly_pose, turn = S.turning, tilt = S.tilting and S.tilting[1], dip = S.dipping[1],
+	S.flows = smooth and C.pose and not (C.old_anims or Carry.held or go or Carry.move() or Moves.now) and {fast = lies, pose = C.fly_pose, turn = S.turning, tilt = S.tilting and S.tilting[1], dip = S.dipping[1],
 		roll = S.roll, push = spd > 1 and dot(S.acc, S.vel) / spd / 70 or 0, k = quick, climb = S.tilting and clamp(S.tilting[1] * 0.7, -1, 1) or 0, spin = S.turning, brakes = S.brake_t ~= nil,
 		ahead = by * half(S.vel[1] * fx + S.vel[2] * fy, want[1] * fx + want[2] * fy) / C.speed,
 		side = by * half(S.vel[1] * fy - S.vel[2] * fx, want[1] * fy - want[2] * fx) / (C.speed * 0.6),
 		lift = half(S.vel[3], want[3]) / C.up_speed, still = Poses.still(S.pose_state), open = Poses.open(S.pose_state), aims = S.heat or S.face_at[1] ~= 0 or S.face_at[2] ~= 0} or nil
 	if S.flows then S.layers(S.flows, g) end
-	local p, y, r = S.righted(S.pitch + S.nose, yaw + S.slip[1], S.roll)
+	local p, y, r = S.righted(S.unquat(S.body.tilted(S.quat(S.pitch + S.nose, yaw, S.roll), yaw)))
 	S.turned = {p, y, r}
 	if S.anchored then
 		Anchor.rot_scale = rot_deg and (1 / RAD) or 1
@@ -2958,7 +2955,7 @@ function S.coast_tick(h, dt)
 			return S.let_go(h, c)
 		end
 		c.pos = add(c.pos, step)
-		local k = c.flat and min((t + dt) / S.LOOSEN, 1) or 0
+		local k = c.tip and min((t + dt) / S.LOOSEN, 1) or 0
 		local p, w, r = S.righted(c.turn[1] - 90 * RAD * k, c.turn[2], c.turn[3] * (1 - k))
 		Anchor.move(c.pos, p, w, r)
 		return
@@ -3255,6 +3252,7 @@ vise.on_tick(function(dt)
 					if z < -7 and Poses.there("catch") then S.opens = "catch" set_pose("catch", 0.35) end
 					local v = {x, y, z}
 					v = mul(v, min(1, 60 / len(v)))
+					v[3] = min(v[3], 10)
 					local g = ground_z(S.pos)
 					if g then v[3] = max(v[3], -2.4 * max(S.pos[3] - 1.5 - g, 0)) end
 					S.vel, S.caught = v, true
@@ -3331,7 +3329,7 @@ vise.on_tick(function(dt)
 			local M = Moves.now
 			Moves.tick(dt)
 			if S.flying then S.pos, S.yaw, S.last_yaw, S.vel, S.pitch, S.roll = M.pos, M.yaw, M.yaw, M.vel or {0, 0, 0}, 0, 0 end
-			if S.flying and M.ride and Moves.now ~= M and not (S.back_on == M.target and S.hold(h, M.target, false)) then S.beside = {e = M.target, until_t = S.time + 4} end
+			if S.flying and M.ride and Moves.now ~= M then S.beside = {e = M.target, until_t = S.time + 4} end
 		elseif S.flying then S.beam = nil spd = flight(h, dt)
 		else S.beam = nil spd = ground(h, dt) S.fetch(h) end
 		S.view_tick(h, dt)
@@ -3398,7 +3396,7 @@ vise.on_tick(function(dt)
 		S.steadfast(h)
 		if heat_on then heat_vision(h, dt) else burn_at(nil) end
 		S.face(h, heat_on and S.aim or nil, dt)
-	S.body.tick(h, dt, S.flying and S.flows or nil)
+	S.body.tick(h, dt, S.flying and S.flows or nil, nil, S.flying and C.pose and Poses.air(S.pose_state), S.time - (S.posed_t or 0))
 		S.settle_tick(h)
 		S.stand(h, dt)
 	end
@@ -3407,6 +3405,7 @@ vise.on_tick(function(dt)
 	if not S.flying then Carry.tackling, Carry.leans = false, false end
 	Carry.around, Carry.met, Carry.struck = People.list, S.bowled, S.breaks
 	Carry.riders = S.all_riders
+	Carry.low = S.crouched
 	Carry.tick(dt)
 	for k, hs in pairs(S.hot) do if S.time - (hs.seen or 0) > 1.5 then S.hot[k] = nil end end
 	if S.flash then
@@ -3521,6 +3520,7 @@ for _, b in ipairs(BINDS) do
 		function() S.rebind = {id = b[1], t = S.time} end)
 end
 local function looks()
+	Poses.old, S.OPEN_S, S.PUSH_S = C.old_anims, C.old_anims and LAUNCH_S or 0.95, C.old_anims and LAUNCH_S or 0.85
 	Poses.choose(C.fly_pose, 4, C.idle_pose - 1, C.laser_pose - 1)
 	S.pose_state, S.mood_now = nil, nil
 end
@@ -3568,7 +3568,7 @@ GameMenu.hooks = {
 	set = function(id, v)
 		if id == "powers" then S.want_powers = v return end
 		if id == "volume" then C.volume = v / 100 else C[id] = v S.either(id, v) end
-		if id == "fly_pose" or id == "idle_pose" or id == "laser_pose" then looks() end
+		if id == "fly_pose" or id == "idle_pose" or id == "laser_pose" or id == "old_anims" then looks() Poses.preload() end
 		S.save_now = true
 	end,
 	act = function(id)

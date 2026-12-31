@@ -46,6 +46,7 @@ local DRAG, DRAG_NECK, DRAG_TIP = {-0.04, 0.38, -0.69}, {-0.16, -0.25, 0.48}, 62
 local ARMS, FLY_ARMS = {{0, 0.40, 0.06}, 0, 0.14}, {{-0.02, 0.67, -0.22}, -0.045, 0.016}
 Carry.dragging = false
 Carry.tackling = false
+Carry.low = nil
 Carry.lasered = false
 Carry.half_turn = math.pi
 local function nat(name, sig, ...)
@@ -140,6 +141,13 @@ local function solid(H)
 	H.alpha, H.inside = nil, nil
 end
 Carry.see_through, Carry.solid = see_through, solid
+local Flow = require("@/flow")
+local HUNG = {0.33, 0.46}
+local function lying(v, back)
+	local q = Flow.turn
+	if not q or math.abs(q[4]) > 0.99999 then return v end
+	return Flow.spun(back and q or {-q[1], -q[2], -q[3], q[4]}, v)
+end
 local function lift_target(H)
 	local o = H.owner
 	local r, l = tag_at(o, R_HAND), tag_at(o, L_HAND)
@@ -151,16 +159,25 @@ local function lift_target(H)
 	local lm, lu = to_local(o, mid), to_local(o, add(mid, UP))
 	if not lm then return nil end
 	if H.tail then
-		lm = add(lm, {0, 0, -(H.low or 0)})
-		if not (H.swung and H.grip) then H.grip = H.grip and lerp(H.grip, lm, 0.15) or lm end
+		local q = Flow.turn
+		local lay = q and 2 * math.acos(min(math.abs(q[4]), 1)) / 1.4 or 0
+		H.hung = H.hung or H.swung or H.age > 0.4 and lay < 0.25
+		lm = H.hung and {0, HUNG[1], HUNG[2] - (H.low or 0)} or lerp({0, HUNG[1], HUNG[2] - (H.low or 0)}, lm, min(lay, 1))
+		H.grip = H.grip and lerp(H.grip, lm, 0.15) or lm
 		local a, on = H.sway and H.sway[1] or {0, 0, 0}, H.nose and -1 or 1
 		a = {a[1] * on, a[2] * on, a[3] + (H.nose and math.pi or 0)}
 		local cp, sp, cr, sr, cy, sy = math.cos(a[1]), math.sin(a[1]), math.cos(a[2]), math.sin(a[2]), math.cos(a[3]), math.sin(a[3])
 		local y, z = -H.tail[1], -H.tail[2]
 		local x1, z1 = z * sr, z * cr
 		local y2, z2 = y * cp - z1 * sp, y * sp + z1 * cp
-		local d = Carry.half_turn / math.pi
-		return add(H.grip, {x1 * cy - y2 * sy, x1 * sy + y2 * cy + 0.1, z2}), {a[1] * d, a[2] * d, a[3] * d}
+		local d, q = Carry.half_turn / math.pi, Flow.turn
+		if q and Carry.quat and math.abs(q[4]) < 0.99999 then
+			local w = Carry.quat(a[1], a[3], a[2])
+			w = Flow.times({-q[1], -q[2], -q[3], q[4]}, {w[2], w[3], w[4], w[1]})
+			local pitch, yaw, roll = Carry.unquat({w[4], w[1], w[2], w[3]})
+			a = {pitch, roll, yaw}
+		end
+		return add(H.grip, lying({x1 * cy - y2 * sy, x1 * sy + y2 * cy + 0.1, z2})), {a[1] * d, a[2] * d, a[3] * d}
 	end
 	if Carry.leans then return add(lm, {0, 0, H.depth}), {0, 0, 0} end
 	local up = UP
@@ -175,13 +192,17 @@ end
 function Carry.sides(H)
 	local s, w, g = H.sway[1], H.wide, H.grip
 	local x, y, z = w * math.cos(s[3]), w * math.sin(s[3]), -w * math.sin(s[2])
-	return {{g[1] - x, g[2] + 0.02 - y, g[3] - z}, {g[1] + x, g[2] + 0.02 + y, g[3] + z}}
+	return {add(g, lying({-x, 0.02 - y, -z})), add(g, lying({x, 0.02 + y, z}))}
 end
 local function hold_car(H, dt)
 	local off, rot = lift_target(H)
 	if not off then return end
 	local k = (H.swing or H.tail and H.age > 0.8) and 1 or min(1, dt * (H.age < 0.4 and 6 or 14))
-	H.off = lerp(H.off, off, k)
+	if H.tail then
+		local to = lying(off, true)
+		H.gap = mul(H.gap or sub(lying(H.off, true), to), 1 - k)
+		H.off = lying(add(to, H.gap))
+	else H.off = lerp(H.off, off, k) end
 	if not H.tail then see_through(H, dt) end
 	H.rot = rot
 	if not H.sent or H.tail or len(sub(H.off, H.sent)) > 0.01 or len(sub(H.rot, H.sent_rot)) > 0.005 then
@@ -236,7 +257,7 @@ local REACH, LIFT = {[4] = {0.13, 0.58, 0.52}}, {[3] = {-0.3, 0.12, 1.05}, [4] =
 local function reach_out(H)
 	if H.gentle or H.swing or H.act or flying(H.owner) then return end
 	for arm, p in pairs(H.ped and REACH or LIFT) do
-		nat("PED::SET_IK_TARGET", "h,i32,h,i32,v3,i32,i32,i32->", H.owner, arm, H.owner, -1, p[1], p[2], p[3], 0, 150, 200)
+		nat("PED::SET_IK_TARGET", "h,i32,h,i32,v3,i32,i32,i32->", H.owner, arm, H.owner, -1, p[1], p[2], p[3] + (H.ped and H.sunk or 0), 0, 150, 200)
 	end
 	return true
 end
@@ -273,6 +294,9 @@ local function hang(e, bone, at, pitch, known)
 	return {at[1] + l[1], at[2] + c * l[2] - s * l[3], at[3] - s * l[2] - c * l[3]}
 end
 local function hold_ped(H)
+	local own = coords(H.owner)
+	if not Carry.low or H.swing or H.act then H.stood, H.sunk, H.still = own and own[3], nil, H.sent
+	elseif own and H.stood then H.sunk = clamp(H.stood - own[3], 0, 0.5) end
 	nat("ENTITY::SET_ENTITY_NO_COLLISION_ENTITY", "h,h,b->", H.e, H.owner, true)
 	if clock >= (H.next_off or 0) then H.next_off = clock + 0.2 collide(H.e, false) end
 	local off, turn, pitch = nil, Carry.half_turn, 0
@@ -292,7 +316,8 @@ local function hold_ped(H)
 		off = hang(H.e, NECK, p and len(sub(p, UNDER)) < 0.4 and p or UNDER, pitch)
 	else
 		pitch = Carry.half_turn * (H.tip or 0)
-		off = hang(H.e, NECK, (H.tip or H.age > 0.3) and palm(H.owner, R_HAND, GRIP) or HOLD, pitch, {0, -0.04, 0.55})
+		off = H.sunk and H.still and add(H.still, {0, 0, H.sunk})
+			or hang(H.e, NECK, (H.tip or H.age > 0.3) and palm(H.owner, R_HAND, GRIP) or HOLD, pitch, {0, -0.04, 0.55})
 	end
 	if H.swing then
 		local lead = H.hand and sub(off, H.hand) or {0, 0, 0}
@@ -809,7 +834,7 @@ local function sweep(t, from, to)
 	end
 end
 local function stand(H)
-	if H.age < 0.2 or clock < (H.up_t or 0) or H.swing or H.act or flying(H.owner) then return end
+	if H.age < 0.2 or clock < (H.up_t or 0) or H.swing or H.act or Carry.low or flying(H.owner) then return end
 	H.up_t = clock + 0.8
 	local o = H.owner
 	local hd, at = tag_at(o, HEAD), coords(o)

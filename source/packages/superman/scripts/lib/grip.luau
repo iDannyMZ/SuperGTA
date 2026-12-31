@@ -6,6 +6,7 @@ local LIMB = {
 	ll = {56200, 65478, 55120, 45454, "skel_l_thigh", "skel_l_calf", "skel_l_foot"}, rl = {56200, 6884, 43312, 33646, "skel_r_thigh", "skel_r_calf", "skel_r_foot"},
 }
 local nat
+local posed = {}
 local age, on, clip, sent, before = 0, {}, nil, {}, nil
 function Grip.setup(f) nat = f end
 local function add(a, b) return {a[1] + b[1], a[2] + b[2], a[3] + b[3]} end
@@ -67,6 +68,17 @@ local function from(a, b, k)
 	local l = math.sqrt(x * x + y * y + z * z + w * w)
 	return {x = x / l, y = y / l, z = z / l, w = w / l}
 end
+local function times(a, b)
+	return {a[4] * b[1] + a[1] * b[4] + a[2] * b[3] - a[3] * b[2], a[4] * b[2] - a[1] * b[3] + a[2] * b[4] + a[3] * b[1], a[4] * b[3] + a[1] * b[2] - a[2] * b[1] + a[3] * b[4], a[4] * b[4] - a[1] * b[1] - a[2] * b[2] - a[3] * b[3]}
+end
+local function base(b) return posed[b] and times(clip[b], posed[b]) or clip[b] end
+local function lay(b, q, k)
+	if not posed[b] then return from(clip[b], q, k) end
+	local r = from(base(b), q, k)
+	r = times(posed[b], {r.x, r.y, r.z, r.w})
+	return {x = r[1], y = r[2], z = r[3], w = r[4]}
+end
+function Grip.at(h, k) return at(h, LIMB[k][4]) end
 function Grip.put(h, rows, o) return vise.anim.pose.set_many(h, rows, o) end
 local function send(h, turns)
 	if not next(turns) then return end
@@ -76,8 +88,8 @@ local function send(h, turns)
 end
 local function reach(h, l, t, full, me)
 	local p, s = frame(h, l[1]), at(h, l[2])
-	local u = turned(p, clip[l[5]])
-	local f, e = turned(u, clip[l[6]]), out(u, clip[l].e)
+	local u = turned(p, base(l[5]))
+	local f, e = turned(u, base(l[6])), out(u, clip[l].e)
 	local w = out(f, clip[l].w)
 	local a, b = len(e), len(w)
 	if a < 0.05 or b < 0.05 then return end
@@ -94,15 +106,16 @@ local function reach(h, l, t, full, me)
 	local knee = add(mul(d, c * a), mul(side, math.sqrt(math.max(0, 1 - c * c)) * a))
 	local u2 = swing(e, knee, u)
 	local f2 = swing(swing(e, knee, {w})[1], sub(mul(d, far), knee), swing(e, knee, f))
-	local m = turned(me, clip[l].o)
+	local m = t.fist and turned(f2, base(l[7])) or turned(me, clip[l].o)
 	if t.f and l[8] then
 		local z = mul(unit(sub(t.p, mul(t.f, dot(t.p, t.f)))), l[8])
 		m = {t.f, cross(z, t.f), z}
 	end
 	return seen(p, u2), seen(u2, f2), seen(f2, m)
 end
-function Grip.tick(h, dt, places, wait)
+function Grip.tick(h, dt, places, wait, pose)
 	age += dt
+	posed = pose or {}
 	if age < (wait or WAIT) then return end
 	if not clip then
 		if before and age < before.t + LOOK then return end
@@ -113,7 +126,7 @@ function Grip.tick(h, dt, places, wait)
 			local g, w = frame(h, l[4])
 			now[l] = {e = into(u, sub(e, s)), w = into(f, sub(w, e)), o = seen(me, g)}
 			now[l[5]], now[l[6]], now[l[7]] = seen(frame(h, l[1]), u), seen(u, f), seen(f, g)
-			for i = 5, places[k] and 6 or 0 do
+			for i = 5, (places[k] or not next(places)) and 6 or 0 do
 				local a, b = now[l[i]], before and before[l[i]]
 				calm = calm and math.abs(a[1] * b[1] + a[2] * b[2] + a[3] * b[3] + a[4] * b[4]) > 0.99999
 			end
@@ -126,15 +139,17 @@ function Grip.tick(h, dt, places, wait)
 	local me = body(h)
 	for k, l in pairs(LIMB) do
 		on[k] = math.clamp((on[k] or 0) + (places[k] and dt / IN or -dt / OUT), 0, 1)
-		if places[k] then l.last = places[k] end
+		if places[k] then l.last, on[k] = places[k], places[k].w or on[k] end
+		for i = 5, 7 do local q = posed[l[i]] if q then sent[l[i]] = {x = q[1], y = q[2], z = q[3], w = q[4]} end end
 		if on[k] > 0 and l.last then
 			local a, b, c = reach(h, l, l.last, on[k] == 1, me)
 			local w = on[k] * on[k] * (3 - 2 * on[k])
-			if a then sent[l[5]], sent[l[6]], sent[l[7]] = from(clip[l[5]], a, w), from(clip[l[6]], b, w), from(clip[l[7]], c, w) end
+			if a then sent[l[5]], sent[l[6]], sent[l[7]] = lay(l[5], a, w), lay(l[6], b, w), lay(l[7], c, w) end
 		end
 	end
 	send(h, sent)
 end
+function Grip.has() return clip ~= nil end
 function Grip.off(h)
 	local was, n = sent, 5
 	age, on, clip, sent, before = 0, {}, nil, {}, nil

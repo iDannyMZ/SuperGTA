@@ -190,6 +190,36 @@ function Reach.steer(G, pos, vel, dt, top)
 	if l < 1.7 and G.slow > 2 and not G.to then l = 0 end
 	return out, l
 end
+local function liner(e)
+	local s = Reach.size(e)
+	return s[2][1] - s[1][1] > WIDE and s[2][2] - s[1][2] > 27
+end
+local ROUND, turn = {{0, 0}}, 0
+for i = 0, 3 do table.insert(ROUND, {math.cos(i * 1.5708) * 6, math.sin(i * 1.5708) * 6}) end
+for i = 0, 7 do table.insert(ROUND, {math.cos(i * 0.7854) * 15, math.sin(i * 0.7854) * 15}) end
+function Reach.ahead(a, vel)
+	local l, k = sqrt(vel[1] ^ 2 + vel[2] ^ 2 + vel[3] ^ 2), sqrt(vel[1] ^ 2 + vel[2] ^ 2)
+	if not Reach.cast or k < 1 then return nil end
+	local far = 0.5 + 15 / l
+	for _ = 1, 3 do
+		turn = turn % #ROUND + 1
+		local s, u = ROUND[turn][1], ROUND[turn][2]
+		local x, y, z = vel[1] / l, vel[2] / l, vel[3] / l
+		local _, _, e = Reach.cast(a, {a[1] + vel[1] * far + y * l / k * s - x * z * l / k * u, a[2] + vel[2] * far - x * l / k * s - y * z * l / k * u, a[3] + vel[3] * far + k / l * u})
+		if e and liner(e) then return e end
+	end
+end
+local function clear_of(e, at, a)
+	local x, y = nat("ENTITY::GET_ENTITY_FORWARD_VECTOR", "h->v3", e)
+	local l = sqrt(x * x + y * y)
+	if l < 0.1 then return true end
+	local w = ((a[1] - at[1]) * y - (a[2] - at[2]) * x < 0 and -9 or 9) / l
+	local function free(up, side, h)
+		local _, _, who = Reach.cast({a[1], a[2], a[3] + h}, {a[1] + y * side, a[2] - x * side, a[3] + h + up})
+		return who ~= e
+	end
+	return free(12, 0, 0) or free(-12, 0, 0) or free(0, w, 0) and free(0, w, 0.7)
+end
 local yaws = setmetatable({}, {__mode = "k"})
 function Reach.shove(e, a, b, vel, dt)
 	local at, v = coords(e), Reach.velocity(e)
@@ -197,10 +227,12 @@ function Reach.shove(e, a, b, vel, dt)
 	if not (at and fx and Reach.cast) then return b, vel end
 	local yaw, now, was = math.atan2(fy, fx), nat("MISC::GET_GAME_TIMER", "->i32") or 0, yaws[e]
 	local w = was and now - was.t < 300 and clamp(((yaw - was.yaw + math.pi) % (2 * math.pi) - math.pi) / dt, -2, 2) or 0
+	local big = liner(e)
 	yaws[e] = {yaw = yaw, t = now}
+	if big and not clear_of(e, at, a) then return b, vel end
 	v = {v[1] - w * (a[2] - at[2]), v[2] + w * (a[1] - at[1]), v[3]}
 	local to = {b[1] - v[1] * dt, b[2] - v[2] * dt, b[3] - v[3] * dt}
-	local p, walls = Solid.block(a, to, 0.5, function(from, till)
+	local p, walls = Solid.block(a, to, big and 0.9 or 0.5, function(from, till)
 		local q, n, who, back = Reach.cast(from, till)
 		if who == e then return q, n, who, back end
 	end)

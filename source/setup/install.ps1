@@ -1,13 +1,13 @@
-# Installs (or with -Remove takes out) SuperGTA v1.3.2 by DannyMZ. INSTALL.cmd and REMOVE.cmd start it; you can read here all it does.
+# Installs (or with -Remove takes out) SuperGTA v1.4.0 by DannyMZ. INSTALL.cmd and REMOVE.cmd start it; you can read here all it does.
 # It goes on the internet for nothing, needs no administrator, and changes nothing outside the folder of the program that runs the game.
 #   -Folder  that folder, or a program in it (without: it is looked for)     -Yes  ask nothing (for tests)
 param([string]$Folder = '', [switch]$Remove, [switch]$Yes)
 Set-StrictMode -Version 2
 $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'  # (Windows' own bar while unpacking lies over the banner)
-$version = 'v1.3.2'
+$version = 'v1.4.0'
 $here = Split-Path -Parent $PSScriptRoot
-$needVise = [version]'1.2.2'
+$needVise = [version]'1.2.5'
 $withVise = Test-Path "$PSScriptRoot\VISE-Runner-Bundle-*.zip"
 if (-not $withVise) { $needVise = [version]'0.9.10' }  # the download without VISE takes every one the mod works with
 # what the mod is made of, and what versions up to 1.1.0 left in other places

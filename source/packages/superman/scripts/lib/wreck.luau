@@ -461,11 +461,11 @@ function Wreck.stop() for key in pairs(trying) do vise.storage.set(key, "ok") en
 		vise.timer.after(1, press)
 		return true
 	end
-	function Wreck.strike(e, at, n, from, dir, flying, done)
+	function Wreck.strike(e, at, n, from, dir, flying, done, held)
 		local C = car(e)
 		Wreck.calm(e, true)
 		local was = level(e, C)
-		if not at or flying then worse(e, C, 1 - (flying and 0.15 or 0.22) * n) end
+		if (not at or flying) and not held then worse(e, C, 1 - (flying and 0.15 or 0.22) * n) end
 		tank(e, C.tank)
 		if not at or bare(e) then panels(e, C, 0.1) end
 		local q = (at or from) and o.offset(e, at or from)
@@ -482,16 +482,34 @@ function Wreck.stop() for key in pairs(trying) do vise.storage.set(key, "ok") en
 			local flies = s.kind == "rotor" or s.kind == "prop" or s.kind == "engine"
 			if not C.gone[s] and s.kind ~= "tank" and d < s.r + (flies and 0 or at and 0.2 or 0.2 * n) then
 				dented = dented or s.kind == "door" or s.kind == "lid" or s.kind == "bumper" or s.kind == "wing"
-				if first and n >= first then break_off(e, C, s, false, at or from)
+				if held and (s.kind == "engine" or s.kind == "prop" or s.kind == "rotor") then continue end
+				if first and n >= first and not (held and s.kind == "door") then break_off(e, C, s, false, at or from)
 				elseif s.kind ~= "engine" or flying then part(e, hash(s.part), 0.35, true, true, o.me(), 0) end
 				if s.kind == "engine" then worse(e, C, math.max(0.1, C.level - 0.15)) end
 			end
 		end
 		if at and not dented and panel then part(e, hash(panel.part), 0.35, true, true, o.me(), 0) end
 		if near and not C.gone[near] and bare(e) then break_off(e, C, near, false, at or from) end
-		if n >= 3 then smoke(e, C) end
+		if n >= (held and 2 or 3) then smoke(e, C) end
 		tell("blow", e, string.format("blow %d, engine health %.2f before, %.2f asked, now", n, was, C.level), function() return bare(e) and "none, no parts" or health(e) end)
 		return dented_in
+	end
+	function Wreck.pound(e, at, dir, n, last, before)
+		if o.nat("ENTITY::IS_ENTITY_DEAD", "h->b", e) ~= true then Wreck.strike(e, at, math.min(n, 3), at, dir, true, function() end, true) end
+		o.fx.once("core", "col_bang_metal", at, 1.8, dir)
+		o.fx.once("ent_core", "ent_dst_glass_gen", at, 1)
+		o.snd(n % 2 == 0 and "hPunch_1" or "hPunch_2", 1, at)
+		if not last then return end
+		o.snd("head_ground_smash", 0.9, at)
+		vise.timer.after(300, function()
+			if not exists(e) or o.nat("ENTITY::IS_ENTITY_DEAD", "h->b", e) == true then return end
+			local jet = o.h32("sm_jet")
+			if o.nat("DECORATOR::DECOR_GET_INT", "h,i32->i32", e, jet) == 1 then o.nat("DECORATOR::DECOR_SET_INT", "h,i32,i32->b", e, jet, 2) end
+			before()
+			Wreck.calm(e, false)
+			o.explode(e)
+			vise.log("superman: beaten to pieces, he hangs on to it")
+		end)
 	end
 	function Wreck.is_heli(e)
 		local model = o.nat("ENTITY::GET_ENTITY_MODEL", "h->u64", e)

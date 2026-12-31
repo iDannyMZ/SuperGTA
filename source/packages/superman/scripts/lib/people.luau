@@ -33,6 +33,7 @@ local function add_car(c, now)
 	local at = c and People.fn.coords(c)
 	if at then keep(c, at, now, true, not People.fn.alive(c, true)) end
 end
+People.add_car = add_car
 function People.add(e, now, p)
 	local f = People.fn
 	local v = e and People.list[e]

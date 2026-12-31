@@ -31,6 +31,11 @@ local STATES = {
 	step = {clip = own("n_step"), blend_in = 0.35, blend_out = 0.35, bones = {}},
 	step_pull = {clip = own("n_spull"), once = true, blend_in = 0.1, blend_out = 0.25, bones = {}},
 	step_have = {clip = own("n_shave"), blend_in = 0.25, blend_out = 0.3, bones = {}},
+	crouch = {clip = own("n_crouch"), blend_in = 0.35, blend_out = 0.35, bones = {}},
+	crouch_pull = {clip = own("n_cpull"), once = true, blend_in = 0.1, blend_out = 0.25, bones = {}},
+	crouch_have = {clip = own("n_chave"), blend_in = 0.25, blend_out = 0.3, bones = {}},
+	reach = {clip = own("n_hover"), air = "reach", flat = true, blend_in = 0.35, blend_out = 0.35, bones = {}},
+	near = {clip = own("n_hover"), air = "near", blend_in = 0.35, blend_out = 0.35, bones = {}},
 	hang = {clip = own("n_hang"), blend_in = 0.25, blend_out = 0.35, bones = {}},
 	strike = {clip = own("strike"), rate = LOOP, blend_in = 0.2, blend_out = 0.3, bones = {}},
 	stance = {clip = own("stance"), rate = LOOP, blend_in = 0.35, blend_out = 0.15, bones = {}},
@@ -91,7 +96,16 @@ end
 function Poses.add(name, looped, file, from)
 	STATES[name] = {clip = own(file or name), once = not looped, blend_in = 0.1, blend_out = 0.2, rate = looped and LOOP or nil, phase = from and from / CLIP_S, bones = {}}
 end
+local SPRUNG = vise.anim ~= nil and vise.anim.pose ~= nil
+function Poses.air(state) local d = state and Poses.enabled and STATES[state] return d and d.air or nil end
+if not SPRUNG then STATES.reach.clip, STATES.reach.air, STATES.near.air = own("n_fly1"), nil, nil end
+local function sprung(state, name, clip)
+	local d = STATES[state]
+	d.air = SPRUNG and name or nil
+	d.clip, d.once, d.blend_in, d.blend_out = SPRUNG and own("n_hover") or clip, not SPRUNG and state ~= "fast" and state ~= "hyper" or nil, SPRUNG and 0.35 or d.blend_in, SPRUNG and 0.35 or d.blend_out
+end
 local FLY = {own("n_fly1"), own("n_fly2"), own("n_fly3"), own("n_fly7")}
+local PLACE = {1, 2, 3, 7}
 local GO = {own("n_launch1"), own("n_launch2"), own("n_launch3"), own("n_launch7")}
 local HALT = {own("n_stop1"), own("n_stop2"), own("n_stop3"), own("n_stop7")}
 local LOOSE = {skel_l_clavicle = {1.4, 0, 6.9}, skel_r_clavicle = {-1.4, 0, -6.9}}
@@ -106,6 +120,21 @@ local BEAMS = {
 	{air = own("laser_rage"), foot = own("foot_rage")},
 	{air = own("laser_calm"), foot = own("foot_calm")},
 }
+local OLD = {
+	launch = {clip = own("launch"), once = true, blend_in = 0.1, blend_out = 0.12}, push = {clip = own("launch"), once = true, blend_in = 0.1, blend_out = 0.12},
+	fast = {clip = own("fly3"), rate = LOOP, blend_in = 0.14, blend_out = 0.12}, hyper = {clip = own("fly3"), rate = LOOP, blend_in = 0.14, blend_out = 0.12},
+	brake = {clip = own("stop"), once = true, blend_in = 0.12, blend_out = 0.35}, brake2 = {clip = own("brake2"), rate = LOOP, blend_in = 0.25, blend_out = 0.5},
+	rise = {}, catch = {}, touch = {},
+}
+local OLD_FLY = {own("fly"), own("fly2"), own("fly3"), own("fly7")}
+local OLD_IDLE = {own("hover"), [4] = own("idle4"), [7] = own("idle7"), [9] = own("idle9")}
+for _, w in ipairs({"left", "right", "up", "down"}) do STATES["fast_" .. w] = {flat = true, blend_in = 0.35, blend_out = 0.35, bones = {}} end
+for _, w in ipairs({"ahead", "back", "left", "right"}) do STATES["fight_" .. w] = {rate = LOOP, blend_in = 0.5, blend_out = 0.5, bones = {}} end
+STATES.fast_left.clip, STATES.fast_right.clip, STATES.fast_up.clip, STATES.fast_down.clip = own("lean_left"), own("lean_right"), own("lean_up"), own("lean_down")
+STATES.fight_ahead.clip, STATES.fight_back.clip, STATES.fight_left.clip, STATES.fight_right.clip = own("fight_ahead"), own("fight_back"), own("fight_left"), own("fight_right")
+local NEW = {}
+for s in pairs(OLD) do NEW[s] = table.clone(STATES[s]) end
+Poses.old = false
 local OWN = {}
 local function pick(s, p, foot)
 	local d = STATES[s]
@@ -116,14 +145,21 @@ local function pick(s, p, foot)
 end
 local IDLE = {own("n_hover"), [4] = own("n_hover"), [7] = own("n_hunted"), [9] = own("n_hurt")}
 function Poses.choose(fly, mood, hover, laser)
-	for _, s in ipairs({"fast", "hyper"}) do
-		STATES[s].clip, STATES[s].rate = FLY[fly] or FLY[3], nil
+	for s, d in pairs(Poses.old and OLD or NEW) do
+		for _, k in ipairs({"clip", "once", "rate", "blend_in", "blend_out", "air"}) do STATES[s][k] = d[k] end
 	end
-	STATES.launch.clip, STATES.brake.clip = GO[fly] or GO[3], HALT[fly] or HALT[3]
-	local clip, rate = IDLE[mood], nil
+	if Poses.old then STATES.fast.clip, STATES.hyper.clip = OLD_FLY[fly] or OLD_FLY[3], OLD_FLY[fly] or OLD_FLY[3] end
+	if not Poses.old then
+	for _, s in ipairs({"fast", "hyper"}) do
+		sprung(s, "fly" .. (PLACE[fly] or 3), FLY[fly] or FLY[3]) STATES[s].rate = nil
+	end
+	sprung("launch", "launch" .. (PLACE[fly] or 3), GO[fly] or GO[3]) sprung("brake", "stop" .. (PLACE[fly] or 3), HALT[fly] or HALT[3])
+	sprung("push", "push", own("n_push")) sprung("brake2", "halt", own("n_halt"))
+	end
+	local clip, rate = (Poses.old and OLD_IDLE or IDLE)[mood], Poses.old and (mood == 9 and 1.072 or LOOP) or nil
 	for _, s in ipairs({"hover", "move"}) do
 		pick(s, PICKED[hover])
-		if not PICKED[hover] then STATES[s].clip, STATES[s].rate = clip, rate end
+		if not PICKED[hover] then STATES[s].clip, STATES[s].rate = clip, rate if Poses.old then STATES[s].bones = LOOSE end end
 	end
 	local beam = PICKED[laser] or BEAMS[laser - #PICKED]
 	pick("laser", beam, true) pick("laser_fly", beam) pick("laser_blast", beam)
@@ -195,6 +231,7 @@ function Poses.free(h, t, idle)
 	end
 end
 function Poses.there(state)
+	if not STATES[state].clip then return false end
 	local ok, got = pcall(vise.anim.has_dict_loaded, STATES[state].clip[1])
 	if ok and got == false then pcall(vise.anim.request_dict, STATES[state].clip[1]) end
 	return not (ok and got == false)
@@ -236,6 +273,7 @@ function Poses.apply(h, pid, state, blend, phase)
 			if over then pcall(vise.anim.stop, h, over[1], over[2], 0.25) end
 		end
 	end
+	if d and d.air then vise.log("superman: his body goes into " .. d.air) end
 	if d then turns(pid, d.bones, 0) end
 end
 function Poses.keep(h, t)
@@ -262,6 +300,10 @@ function Poses.preload()
 	local seen = {}
 	for _, c in ipairs(FLY) do pcall(vise.anim.request_dict, c[1]) end
 	for _, c in pairs(IDLE) do pcall(vise.anim.request_dict, c[1]) end
+	if Poses.old then
+		for _, c in ipairs(OLD_FLY) do pcall(vise.anim.request_dict, c[1]) end
+		for _, c in pairs(OLD_IDLE) do pcall(vise.anim.request_dict, c[1]) end
+	end
 	for _, l in ipairs({PICKED, BEAMS}) do
 		for _, c in ipairs(l) do pcall(vise.anim.request_dict, c.air[1]) pcall(vise.anim.request_dict, c.foot[1]) end
 	end

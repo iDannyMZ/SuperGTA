@@ -1,6 +1,8 @@
 --!nocheck
 local Cling = {}
 local Grip = require("@/grip")
+local Flow = require("@/flow")
+local Pummel = require("@/pummel")
 local SIT, STAND, HANG = 0.25, 0.93, 1.08
 local DOOR = 0.38
 local ASTRIDE = {lazer = 3.1, mallard = 1.0}
@@ -9,8 +11,9 @@ local DOORS = {
 	nimbus = {x = -0.90, at = {4.29, -0.20}, la = {4.78, 0.40}, ra = {4.44, 0.02}},
 	["216cstreamer"] = {x = -0.90, at = {3.19, -0.60}, la = {3.68, 0.02}, ra = {3.36, -0.38}},
 	mammatus = {x = -0.75, at = {0.33, 0.12}, la = {0.82, 0.74}, ra = {0.46, 0.38}},
-	jet = {x = -3.05, at = {26.36, -3.98}, la = {26.82, -3.40}, ra = {26.46, -3.82}, ll = {26.50, -4.89}, rl = {26.10, -4.89}},
-	jet2 = {x = -2.10, at = {16.40, 1.29}, la = {16.86, 1.86, in_ = 0.11}, ra = {16.46, 1.44, in_ = 0.04}, ll = {16.54, 0.38, in_ = 0.08}, rl = {16.14, 0.38, in_ = 0.08}},
+	jet = {kind = "crouch", away = 0.5, face = {0.985, -0.17, 0}, bare = true, x = -2.36, at = {29.78, -1.93}, la = {30.10, -1.42, x = -1.94, flat = true}, ra = {29.36, -1.14, x = -2.02, flat = true},
+		ll = {30.08, -2.70, x = -2.50}, rl = {29.42, -2.64, x = -2.66}},
+	jet2 = {kind = "crouch", away = 0.5, face = {0.97, -0.24, 0}, x = -1.70, at = {18.72, 0.78}, la = {19.04, 1.27, flat = true}, ra = {18.46, 1.55, flat = true}, ll = {18.98, 0.05, wall = true}, rl = {18.40, 0.12, wall = true}},
 	dodo = {x = -0.65, at = {0.08, 0.17}, la = {0.38, 0.69, in_ = 0.02}, ra = {0.20, 0.40, rim = true}, ll = {0.38, -0.58, x = -1.08}, rl = {-0.03, -0.58, x = -1.08}},
 	duster = {x = -0.48, at = {-0.06, 0.33}, la = {0.30, 0.47, rim = true}, ra = {0.0, 0.45, rim = true}, ll = {0.24, -0.23, x = -0.88}, rl = {-0.18, -0.33, x = -0.88}},
 	duster2 = {x = -0.60, at = {-1.02, 0.60}, la = {-0.66, 1.08, rim = true}, ra = {-1.20, 0.78, rim = true}, ll = {-0.76, -0.14, x = -0.92}, rl = {-1.08, -0.24, x = -0.92}},
@@ -24,6 +27,10 @@ local WALL, STEP, AHEAD = 0.31, 0.30, 0.314
 local HITS, OUT, DONE = {0.4, 0.82, 1.24}, 2.05, 3.4
 local TIPS = {{0, 0}, {0.12, -0.5}, {0.42, -0.55}, {0.72, -1}, {0.95, -1.5}, {1.2, -2}}
 local DRAWN = {{0, 0}, {0.12, -0.5}, {0.5, -0.5}, {1, 0}}
+local BLOWS = 3
+local SPOTS = {cross = {-0.03, 0.36}, hammer = {-0.07, 0.44}, swing = {0.05, 0.3}, both = {0, 0.4}}
+local REST = {cross = 0.085, hammer = 0.05, swing = 0.08, both = 0.06}
+local LIMBS = {cling = {"la", "ll", "rl"}, hang = {"la"}}
 local EASE = 9
 local nat, cast, size, anchor, quat, unquat, pilot, ripped, heli
 local is_air, speed, water, blind
@@ -32,8 +39,10 @@ local pull
 local door
 local kind, away = "door", DOOR
 local swung, blown, held_t = nil, 0, 0
+local blow, again, done, hit_e, pins, shut_t, struck
+local jolt, loose = {0, 0}, 0
 local p, n, under, face, q, at, sent
-function Cling.setup(o) nat, cast, size, anchor, quat, unquat, pilot, ripped, heli = o.nat, o.cast, o.size, o.anchor, o.quat, o.unquat, o.pilot, o.ripped, o.heli is_air, speed, water, blind = o.is_air, o.speed, o.water, o.blind Grip.setup(nat) end
+function Cling.setup(o) nat, cast, size, anchor, quat, unquat, pilot, ripped, heli = o.nat, o.cast, o.size, o.anchor, o.quat, o.unquat, o.pilot, o.ripped, o.heli is_air, speed, water, blind, struck = o.is_air, o.speed, o.water, o.blind, o.struck Grip.setup(nat) end
 local function add(a, b) return {a[1] + b[1], a[2] + b[2], a[3] + b[3]} end
 local function sub(a, b) return {a[1] - b[1], a[2] - b[2], a[3] - b[3]} end
 local function mul(a, k) return {a[1] * k, a[2] * k, a[3] * k} end
@@ -132,6 +141,7 @@ local function holds(e, me, g, k)
 		elseif s and math.abs(s[3] - step[3]) < 0.05 then wide = s[1] end
 	end
 	local mid = math.clamp(#up > 0 and up[#up][3] - 0.9 or z - 0.15, k[3] - 0.12, k[3])
+	if step then mid = math.min(mid, math.max(mid - 0.2, step[3] + 0.52)) end
 	local on = {ra = {k[1] - 0.09, k[2], k[3] + 0.03}}
 	local arm = {x - DOOR, y + 0.2, mid + 0.5}
 	for _, dy in ipairs({0.28, 0.14, 0}) do
@@ -156,12 +166,14 @@ local function holds(e, me, g, k)
 end
 local function fitted(e, d, me)
 	local function on(w)
+		if w.x then return w.x end
 		local s = skin(e, {d.x - 1, w[1], w[2]}, {0, w[1], w[2]}, me)
 		return s and math.abs(s[1] - d.x) < 0.35 and s[1] or d.x
 	end
-	local x = math.min(on(d.at), on(d.la), on(d.ra))
+	local x = d.kind and on(d.at) or math.min(on(d.at), on(d.la), on(d.ra))
 	local function foot(w)
 		if not w or w.x then return w and {w.x, w[1], w[2] + 0.09} end
+		if w.wall then return {on(w) - 0.13, w[1], w[2] + 0.09} end
 		for i = 2, 6 do
 			local s = skin(e, {x - i * 0.08, w[1], w[2] + 0.3}, {x - i * 0.08, w[1], w[2] - 0.3}, me)
 			if s and math.abs(s[3] - w[2]) < 0.15 then return {s[1] + (w.in_ or 0), w[1], s[3] + 0.09} end
@@ -170,7 +182,7 @@ local function fitted(e, d, me)
 	end
 	local function hand(w, off)
 		if w.rim then return {on({w[1], w[2] - 0.08}) - 0.02, w[1], w[2] + 0.05, f = {0.94, 0.25, -0.22}, p = {-0.2, 0, -1}} end
-		return {on(w) - off + (w.in_ or 0), w[1], w[2]}
+		return {on(w) - off - (w.flat and 0.02 or 0) + (w.in_ or 0), w[1], w[2], f = w.flat and {0.4, 0.1, 0.91} or nil, p = w.flat and {0.91, 0, -0.4} or nil}
 	end
 	return {x, d.at[1], d.at[2]}, {-1, 0, 0}, {la = hand(d.la, 0.038), ra = hand(d.ra, 0.04), ll = foot(d.ll), rl = foot(d.rl)}
 end
@@ -190,6 +202,12 @@ function Cling.goal(h, e, by, below)
 end
 function Cling.round(h, g, from)
 	local e = g.e
+	local t = DOORS[model(e)]
+	local at = t and t.bare and into(e, from)
+	if at and at[1] > t.x - 0.2 then
+		g.to = out_of(e, at[3] < 2.3 and {at[1] * 0.6, t.at[1], 3.5} or {t.x - 4, t.at[1], 2.5})
+		return true
+	end
 	local function free(to)
 		local w, _, who = cast(from, to, h, {anchor.object() or false}, 2)
 		return not w or who ~= e
@@ -210,7 +228,10 @@ function Cling.hides(h, eye)
 	local _, _, who = cast(c, eye, h, {anchor.object() or false}, 2)
 	return who ~= nil and who == Cling.e
 end
-function Cling.near(e) local d = DOORS[model(e)] return d and (d.ll and "step" or "wall") end
+function Cling.comes(go)
+	go.flat = go.flat or go.d > 7
+	return (go.over or go.flat and go.d > (go.tail and 0 or 4.5)) and "reach" or "near"
+end
 local LEAD = {la = 0, ll = 0.3, rl = 0.4, ra = 0.5}
 function Cling.start(h, e, by, below, vel)
 	local c, f, u = axes(h)
@@ -228,7 +249,7 @@ function Cling.start(h, e, by, below, vel)
 	local d = by and not under and DOORS[model(e)]
 	if d then
 		g, m, door = fitted(e, d, h)
-		kind, away, swung = d.ll and "step" or "wall", d.ll and STEP or WALL, {0, 0, 0}
+		kind, away, swung = d.kind or d.ll and "step" or "wall", d.away or d.ll and STEP or WALL, {0, 0, 0}
 		held_t = 0
 		local v = vel and sub(vel, speed(e))
 		local w = v and len(v) > 0.1 and way_in(e, v)
@@ -247,18 +268,106 @@ function Cling.start(h, e, by, below, vel)
 	local lf, lu = way_in(e, f), way_in(e, u)
 	if not (lf and lu) then return false end
 	Cling.e, Cling.mine, p, n, at, q, sent, pull = e, nil, g, m, me, turned(lf, lu), nil, nil
+	blow, again, pins, jolt, loose = nil, nil, nil, {0, 0}, 0
+	if hit_e ~= e then hit_e, done = e, 0 end
 	under, wreck = m[3] < 0, nat("ENTITY::IS_ENTITY_DEAD", "h->b", e) == true
-	face = d and {math.cos(AHEAD), math.sin(AHEAD), 0} or door and mul(n, -1) or flat(under and lf or {0, 1, 0}, n) or {0, 1, 0}
+	face = d and d.face or d and {math.cos(AHEAD), math.sin(AHEAD), 0} or door and mul(n, -1) or flat(under and lf or {0, 1, 0}, n) or {0, 1, 0}
 	return true
 end
 function Cling.rip(who)
 	if not Cling.e or under or pull or Cling.mine or not who then return false end
+	blow, again = nil, nil
 	pull = {t = 0, who = who}
 	return true
 end
+local function ways()
+	if under then return mul(n, -1), {0, 0, 0}, {0, 0, 0} end
+	local to = door and mul(n, -1) or flat(face, n) or face
+	local up = door and {0, 0, 1} or n
+	return to, cross(up, to), up
+end
+local ORDER, LOW = {"cross", "hammer", "swing"}, {"cross", "swing"}
+local turn_ = 0
+local function begin(h)
+	local e, k = Cling.e, door and kind or under and "hang" or "cling"
+	local over = add(at, {0, 0, 0.7})
+	local low = door and (skin(e, over, add(over, {0, 0, 0.9}), h) or skin(e, add(over, {0, 0, 0.9}), over, h)) ~= nil
+	if done > BLOWS and not wreck then done = 0 end
+	local last = not wreck and done == BLOWS
+	local set = low and LOW or ORDER
+	turn_ += 1
+	local name = set[(low and done or turn_) % #set + 1]
+	local final = not low and (not door or door.ll) and Pummel.has(k, "both") and "both" or "swing"
+	if last then name = final elseif done == BLOWS - 1 and name == final then name = "cross" end
+	local B = Pummel.start(k, name, blow)
+	local to, left, up = ways()
+	local s = SPOTS[name]
+	B.last, B.to, B.spots = last, to, {}
+	for _, l in ipairs(name == "both" and {"ra", "la"} or {"ra"}) do
+		local side = s[1] + (name == "both" and (l == "la" and 0.07 or -0.07) or 0)
+		local c = under and add(add(at, {0, 0, 0.45}), mul(face, 0.16)) or add(add(at, mul(left, side)), door and mul(up, s[2]) or add(mul(to, 0.5), mul(up, 0.4)))
+		local way = (door or under) and to or mul(up, -1)
+		local w = skin(e, sub(c, mul(way, 0.3)), add(c, mul(way, 1.2)), h)
+		if door and (not w or math.abs(dot(sub(w, p), n)) > 0.3) then w = sub(c, mul(n, dot(sub(c, p), n))) end
+		B.spots[l] = {w or add(c, mul(way, under and 0.55 or 0.4 + SIT)), way}
+	end
+	blow, again = B, nil
+	done += 1
+	vise.log("superman: " .. name .. " from where he hangs" .. (last and ", the last one" or ""))
+end
+function Cling.strike()
+	if not Cling.e or pull or Cling.mine or blow and blow.last and not wreck then return false end
+	again = true
+	return true
+end
+local function burst() wreck, jolt[2], loose = true, jolt[2] + 3.4, 0.9 end
+local function strikes(h, dt, late)
+	if again and (not blow or Pummel.free(blow)) and (Grip.has() or not vise.anim) then begin(h) end
+	if not blow then return end
+	local e, B = Cling.e, blow
+	if not door and not pins then
+		pins = {}
+		for _, l in ipairs(LIMBS[under and "hang" or "cling"]) do pins[l] = into(e, sub(Grip.at(h, l), late)) end
+	end
+	local bones, tilt, away, hold, there, hit = Pummel.tick(B, dt)
+	local limbs, trunk, hands = {}, {}, {}
+	for b, r in pairs(bones) do
+		local limb = string.find(b, "arm") or string.find(b, "hand") or string.find(b, "thigh") or string.find(b, "calf") or string.find(b, "foot")
+		if limb then limbs[b] = r else trunk[b] = r end
+	end
+	Flow.blow = trunk
+	for l, s in pairs(B.spots) do
+		if there > 0 then hands[l] = {o = sub(s[1], mul(s[2], REST[B.name] - 0.03 * there)), w = there, fist = true} else hands[l] = {w = hold} end
+	end
+	if B.name == "swing" and not under then hands.rl = {w = B.t < B.R.at[2] and 1 - math.min(B.t / 0.12, 1) or math.clamp((B.t - B.len + 0.35) / 0.3, 0, 1)} end
+	shut_t = (shut_t or 0) - dt
+	if shut_t <= 0 then
+		shut_t = 0.1
+		local rows, k = {}, math.clamp(math.min(B.t, B.len - 0.1 - B.t) / 0.15, 0, 1)
+		for b, r in pairs(Pummel.shut(B.kind)) do
+			if B.name == "both" or string.find(b, "_r_") then
+				local a = math.sqrt(r[1] ^ 2 + r[2] ^ 2 + r[3] ^ 2)
+				local s = math.sin(math.rad(a * k) / 2) / a
+				rows[b] = {rot = {x = r[1] * s, y = r[2] * s, z = r[3] * s, w = math.cos(math.rad(a * k) / 2)}}
+			end
+		end
+		if next(rows) then pcall(Grip.put, h, rows, {additive = true, weight = 1, ttl = 250}) end
+	end
+	if hit then
+		jolt[2] += 0.45
+		local s, c = B.spots.ra, coords(e)
+		local w, d = out_of(e, s[1]), unit(sub(out_of(e, s[2]), c))
+		if w and struck then struck(e, w, d, done, B.last) end
+	end
+	if B.t >= B.len then blow = nil end
+	local to, left, up = ways()
+	local k = under and 0.4 or door and 1 or 0.7
+	return limbs, tilt, add(add(mul(to, -away[1] * k), mul(left, away[2] * k)), mul(up, away[3] * k)), hands
+end
 function Cling.tick(h, dt, stands)
 	local e = Cling.e
-	if not e or nat("ENTITY::DOES_ENTITY_EXIST", "h->b", e) ~= true or not wreck and nat("ENTITY::IS_ENTITY_DEAD", "h->b", e) == true then return nil end
+	if not e or nat("ENTITY::DOES_ENTITY_EXIST", "h->b", e) ~= true then return nil end
+	if not wreck and nat("ENTITY::IS_ENTITY_DEAD", "h->b", e) == true then burst() end
 	if pull then
 		local was = pull.t
 		pull.t += dt
@@ -297,27 +406,45 @@ function Cling.tick(h, dt, stands)
 	local l = 0
 	for i = 1, 4 do q[i] += (to[i] * s - q[i]) * k l += q[i] * q[i] end
 	for i = 1, 4 do q[i] /= math.sqrt(l) end
-	local a, b, c = unquat(q)
-	if not sent or len(sub(at, sent[1])) > 0.002 or math.abs(a - sent[2]) + math.abs(b - sent[3]) + math.abs(c - sent[4]) > 0.002 then
-		anchor.hang(e, at, a, b, c)
-		sent = {at, a, b, c}
+	local late = sub(coords(h), out_of(e, sent and sent[1] or at))
+	local limbs, tilt, off, hands = strikes(h, dt, late)
+	local here, r = at, q
+	if off then
+		here = add(at, off)
+		r = Flow.times({q[2], q[3], q[4], q[1]}, tilt)
+		r = {r[4], r[1], r[2], r[3]}
+	end
+	for i = 1, 2 do jolt[2] += (-70 * jolt[1] - 9 * jolt[2]) * math.min(dt, 0.05) / 2 jolt[1] += jolt[2] * math.min(dt, 0.05) / 2 end
+	loose = math.max(0, loose - dt)
+	if math.abs(jolt[1]) > 0.001 then here = sub(here, mul((ways()), jolt[1] * (under and 0.3 or 1))) end
+	local a, b, c = unquat(r)
+	if not sent or len(sub(here, sent[1])) > 0.002 or math.abs(a - sent[2]) + math.abs(b - sent[3]) + math.abs(c - sent[4]) > 0.002 then
+		anchor.hang(e, here, a, b, c)
+		sent = {here, a, b, c}
 	end
 	anchor.ready()
-	if door then
-		local on, late = {}, sub(coords(h), out_of(e, at))
-		for l, o in pairs(door) do if (l ~= "ra" or not (pull or Cling.mine)) and not (swung and held_t < LEAD[l]) then
+	local fixed = door ~= nil or blow ~= nil
+	Flow.soft = {arms = fixed, legs = fixed, on = Grip.has()}
+	if not (door or blow) then pins = nil Grip.tick(h, dt, {}) end
+	if door or blow then
+		local on = {}
+		for l, o in pairs(door or pins or {}) do if (l ~= "ra" or not (pull or Cling.mine)) and not (swung and held_t < LEAD[l]) and not (loose > 0 and loose < 0.8 and (l == "ll" or l == "rl")) then
 			local w = add(out_of(e, o), late)
 			if o.f then local c = coords(e) w.f, w.p = unit(sub(out_of(e, o.f), c)), unit(sub(out_of(e, o.p), c)) end
 			on[l] = w
 		end end
-		Grip.tick(h, dt, on, swung and 0.05)
+		for l, s in pairs(hands or {}) do
+			local w = s.o and add(out_of(e, s.o), late) or on[l]
+			if w then w.w, w.fist = s.w, s.fist on[l] = w end
+		end
+		Grip.tick(h, dt, on, swung and 0.05, limbs)
 	end
 	if door then return kind .. (pull and "_pull" or Cling.mine and "_have" or "") end
 	return pull and "pull" or Cling.mine and "have" or under and "hang" or "cling"
 end
 function Cling.off(h)
 	local e = Cling.e
-	Cling.e, Cling.mine, pull = nil, nil, nil
+	Cling.e, Cling.mine, pull, blow, again, pins = nil, nil, nil, nil, nil, nil
 	Grip.off(h)
 	local c, f, u = axes(h)
 	local mid = e and coords(e)

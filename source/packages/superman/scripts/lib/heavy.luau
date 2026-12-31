@@ -1,14 +1,17 @@
 --!nocheck
 local Heavy = {}
+local Flow = require("@/flow")
 local GRIP = 0.92
-local FASTEST, WINDS = 10.9, 5.2
+local FASTEST, WINDS = 10.9, 3.6
 local HARDEST = 3.5
 local LEAST, ROUND = 5, 4.2
 local OUT, STAYS = 0.9, 0.3
 local FAR, HOLDS = 5, 0.75
 local HOLD = 0.3
+local SHORT = {[tonumber(vise.mm3_64("jet"))] = 0.6}
 local LONG = 12
 local DROOP, LIFTED, DRAGS, LEANS, TILTED, SPRING = 0.34, 3.5, 0.11, 0.2, 0.11, 4.5
+local BACK, INTO = 15, 9
 local nat, cast, size, Carry, is_heli, is_air, Grip
 local spin, after
 local zoom, zoomed, wall, wall_t = 1, nil, nil, 0
@@ -44,7 +47,7 @@ local function tail(e)
 				local w = z and z < hi[3] * 0.5 and half(e, y, z + up, 1.2)
 				if w and w > 0.07 and w < 0.62 and (not best or w > best + 0.03) then best, high = w, z + up end
 			end
-			if best then return y, high, best end
+			if best then return y + (SHORT[tonumber(nat("ENTITY::GET_ENTITY_MODEL", "h->u64", e) or 0)] or 0), high, best end
 		end
 		return lo[2] * GRIP, (lo[3] + hi[3]) / 2, 0.2
 	end
@@ -90,10 +93,10 @@ local function bumper(e, me)
 	end
 	return y or on * reach * 0.97, z or lo[3] + (hi[3] - lo[3]) * 0.35, hi[1] < 0.65 and 0.13 or 0.27
 end
-local function has(h, e, y, z, w)
+local function has(h, e, y, z, w, b, p, r, a)
 	local H, u = Carry.held, math.pi / (Carry.half_turn or math.pi)
-	local p, r, a = nat("ENTITY::GET_ENTITY_ROTATION", "h,i32->v3", e, 2)
-	local _, _, b = nat("ENTITY::GET_ENTITY_ROTATION", "h,i32->v3", h, 2)
+	if not p then p, r, a = nat("ENTITY::GET_ENTITY_ROTATION", "h,i32->v3", e, 2) end
+	b = b and b / u or select(3, nat("ENTITY::GET_ENTITY_ROTATION", "h,i32->v3", h, 2))
 	local on = y > 0 and -1 or 1
 	H.tail, H.nose, H.wide, H.long, H.age = {y, z}, y > 0, math.clamp(w + 0.04, 0.1, 0.46), long(e) / LONG, 0
 	H.low = Grip and 0.25 or 0
@@ -101,10 +104,11 @@ local function has(h, e, y, z, w)
 	Heavy.had, spin, after, back = e, nil, nil, FAR + long(e)
 	vise.log(string.format("superman: has it by its end, %.1f m from its middle, %.2f m wide there", math.abs(y), w * 2))
 end
-function Heavy.take(h, e)
+function Heavy.take(h, e, yaw)
 	local y, z, w = tail(e)
+	local p, r, a = nat("ENTITY::GET_ENTITY_ROTATION", "h,i32->v3", e, 2)
 	if not Carry.grab(h, e) then return false end
-	has(h, e, y, z, w or 0.12)
+	has(h, e, y, z, w or 0.12, yaw, p, r, a)
 	return true
 end
 function Heavy.hold(h, down)
@@ -135,6 +139,7 @@ function Heavy.tick(h, dt, down, yaw)
 		local k = math.min(after.t / after.over, 1)
 		Heavy.yaw = wrap(after.from + after.left * (1 - (1 - k) ^ 2))
 		Heavy.state = "tailoff"
+		Flow.soft = {}
 		if gripped then Grip.off(h) gripped = false end
 		if k >= 1 then after, Heavy.yaw, Heavy.state = nil, nil, nil end
 		return after ~= nil
@@ -147,11 +152,12 @@ function Heavy.tick(h, dt, down, yaw)
 	Heavy.state = "tail"
 	local high = nat("ENTITY::GET_ENTITY_HEIGHT_ABOVE_GROUND", "h,b->f32", h, true) or 9
 	Heavy.low = high < math.max(5, 3.5 + H.tail[2] - size(H.e)[1][3])
-	if Grip and H.age > 0.4 then
-		H.swung = H.grip ~= nil
+	if Grip and H.age > (H.lay and 1 or 0.4) then
 		local on = H.grip and Carry.sides(H)
 		if on then Grip.tick(h, dt, {la = out_of(h, table.unpack(on[1])), ra = out_of(h, table.unpack(on[2]))}) gripped = true end
 	end
+	H.lay = H.lay or H.age < 0.2 and Flow.turn and math.abs(Flow.turn[4]) < 0.9
+	Flow.soft = {arms = true, slow = H.lay, on = gripped and Grip.has and Grip.has()}
 	local k = H.long or 1
 	local fastest, winds, hardest = FASTEST * k ^ (k > 1 and -0.4 or -0.12), math.min(WINDS * k ^ 0.5, 7.5), HARDEST * k ^ -0.5
 	local LEAST = math.min(LEAST, fastest * 0.6)
@@ -162,6 +168,8 @@ function Heavy.tick(h, dt, down, yaw)
 	if spin.go then want = math.max(want, LEAST) end
 	local gains = math.min((want - spin.rate) * 6, hardest)
 	spin.rate += gains * dt
+	local full, pulls = math.min(spin.rate / fastest, 1), math.clamp(gains / hardest, 0, 1)
+	Flow.lean, Flow.whirl = {BACK * full + 5 * pulls, -INTO * full, 0}, 0.7 * full + 0.3 * pulls
 	local at, by = Heavy.yaw or yaw, spin.rate * dt
 	H.swung = true
 	sway(H, dt, spin.rate, gains, at, high)
