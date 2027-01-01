@@ -36,7 +36,7 @@ local DEFAULTS = {
 	solid = true, fly_pose = 3, super_speed = true, run_speed = 25, units = 1, dial_x = 98, dial_y = 98, dial_size = 100, hp_x = 22, hp_y = 98, hair_color = 2, calls = true, track = true, cfg_ver = 8,
 	auto_menu = false,
 	laser_range = 10000, vehicle = 1, blast_force = 50, cam_lock = 1, stages = 5, sonic = true,
-	heat_mode = 1, target_who = 1, target_by = 1, auto_lock = 1, language = 1, idle_pose = 1, laser_pose = 1, old_anims = false,
+	heat_mode = 1, target_who = 1, target_by = 1, auto_lock = 1, language = 1, idle_pose = 1, laser_pose = 1, old_anims = false, bounce = false,
 }
 DEFAULTS.hud = false
 local RESET = {[1] = {"explosion", "big_explosion"}}
@@ -59,7 +59,7 @@ local K = {
 	powers = 0x50, fly = 0x20, up = 0x20, down = 0x11, fast = 0x10, heat = 0x31, heat_next = 0x33,
 	eyes = 0x32,
 	punch = 0x01, grab = 0x02,
-	vehicle = 0x35,
+	vehicle = 0x35, slowmo = 0x34,
 	w = 0x57, a = 0x41, s = 0x53, d = 0x44, freelook = 0x5A,
 	menu = 0x4D, lock = 0x04,
 }
@@ -1082,6 +1082,11 @@ local function take_off(h, from_ground, charged, pose)
 	S.opens = from_ground and not charged and not pose and Poses.there("rise") and "rise" or nil
 	set_pose(pose or S.opens or "hover", (S.opens or pose) and 0.3 or 0.75)
 end
+function S.slowly(secs)
+	S.slow = not S.slow and S.time + (secs or math.huge) or nil
+	nat("MISC::SET_TIME_SCALE", "f32->", S.slow and 0.3 or 1.0)
+	snd(S.slow and "xvision_start" or "xvision_end", 0.8)
+end
 local function powers(on)
 	local h = S.ped
 	if on and not S.guard.ok then return end
@@ -1100,6 +1105,7 @@ local function powers(on)
 	else
 		S.uncharge() Moves.cancel() S.run_off()
 		Driver.cancel()
+		if S.slow then S.slowly() end
 		S.lock, S.flare, S.call = nil, nil, nil
 		S.caller.clear()
 		if S.flying then land(h, false) end
@@ -1132,6 +1138,9 @@ S.rails = require("@/rails")
 S.wreck.setup({careful = careful, nat = nat, exists = exists, now = now, me = function() return S.ped end, offset = function(e, p) return Trail.offset(e, p) end,
 	bone_at = bone_at, size = Moves.reach.size, h32 = Bridge.h32, snd = snd, fx = Fx, explode = explode_car})
 Moves.reach.railed = function(e) return S.rails.on(e) end
+S.bump, Poses.more = require("@/bump"), Carry.warm
+S.bump.setup({nat = nat, coords = coords, velocity = Moves.reach.velocity, size = Moves.reach.size, launch = Carry.launch, held = function() return Carry.held and Carry.held.e end, strike = S.wreck.strike, snd = snd, fx = Fx,
+	offset = function(e, p) return Trail.offset(e, p) end, skip = function(e) return S.rails.on(e) or S.wreck.is_air(e) or S.wreck.is_boat(e) end})
 S.rails.setup({careful = careful, nat = nat, exists = exists, me = function() return S.me_at end, coords = coords, ground = function(p) return ground_z(p) end, size = Moves.reach.size,
 	cast = function(a, b, e) return S.cast(a, b, e, {}, 81) end, half = function() return rot_deg and 180 or math.pi end, smash = function(p, n, v) S.crack(p, n, v) end})
 function S.is_heli(e, v)
@@ -2741,7 +2750,7 @@ local function flight(h, dt)
 	Carry.lasered = Carry.tackling and S.heat and not Carry.held.gentle and not Carry.held.body and Poses.there("grablaser")
 	if Carry.move() then state = Carry.move()
 	elseif Carry.tackling and Carry.held.gentle then state = "flycarry"
-	elseif Carry.tackling and low and not S.over_water and (not Carry.held.body or Carry.held.dragged) then
+	elseif Carry.tackling and low and not S.over_water and (not Carry.held.body or Carry.held.dragged) and (Carry.dragging or Poses.there("drag") and Carry.there("dragged")) then
 		state = "drag"
 		local H = Carry.held
 		H.dragged = (H.dragged or 0) + dt
@@ -3141,6 +3150,7 @@ vise.on_tick(function(dt)
 	if not S.flying then pressed(K.freelook, true) end
 	pressed(K.vehicle, true)
 	if not GameMenu.open and not S.wheel and (pressed(K.powers, true) or S.pad_new("powers")) then powers(not C.powers) end
+	if C.powers and not GameMenu.open and not S.wheel and (pressed(K.slowmo, true) or S.pad_new("slowmo")) then S.slowly() end
 	if not C.powers then
 		if S.flying then land(h, false) end
 		local g = S.sent
@@ -3155,6 +3165,7 @@ vise.on_tick(function(dt)
 		Carry.release()
 		if S.flying then land(h, false) end
 		S.end_ways(h) table.clear(Carry.thrown) S.drain()
+		if S.slow then S.slowly() end
 		S.uncharge()
 		S.flare, S.dash = nil, nil
 		stop_loops() burn_at(nil)
@@ -3202,6 +3213,8 @@ vise.on_tick(function(dt)
 	S.gun_tick(h, in_car)
 	S.view_look(h, dt)
 	local spd = 0
+	if S.slow then if S.time > S.slow then S.slowly() else nat("MISC::SET_TIME_SCALE", "f32->", 0.3) end end
+	if C.bounce and not (in_car or S.dash or S.sprint or S.flying and (S.mode == "fast" or S.mode == "hyper")) and S.me_at then S.bump.tick(h, S.me_at, S.flying and S.vel or Moves.reach.velocity(h), dt, People.list, S.time) end
 	if in_car then
 		if S.pose_state == "stance" or S.pose_state == "laser" or S.steps(S.pose_state) then set_pose(nil) end
 		S.shake_off(h)
@@ -3635,6 +3648,7 @@ vise.on_unload(function(reason)
 	Combat.stop()
 	if reason == "shutdown" then return end
 	S.caller.clear()
+	if S.slow then nat("MISC::SET_TIME_SCALE", "f32->", 1.0) end
 	if valid(S.ped) then Moves.cancel() S.run_off() end
 	if valid(S.ped) then Driver.cancel() end
 	S.wreck.clear() Trail.clear() Fx.stop_all() FlightFx.stop_all() FlightFx.fade(true) NibFx.stop_all()

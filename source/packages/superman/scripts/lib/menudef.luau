@@ -1,6 +1,6 @@
 --!nocheck
 local D = {}
-D.NAME, D.VERSION, D.AUTHOR = "SuperGTA", "v1.4.0", "DannyMZ"
+D.NAME, D.VERSION, D.AUTHOR = "SuperGTA", "v1.4.1", "DannyMZ"
 D.PUBLIC = true
 D.ROWS = 12
 D.THANKS = {"Willy Tha Pooh", "tongtong525"}
@@ -24,7 +24,7 @@ D.BINDS = {
 	{"punch", "Punch / throw"}, {"grab", "Grab / let go"}, {"lock", "Lock on / let go"},
 	{"heat", "Heat vision (hold)"}, {"heat_next", "Next laser type"},
 	{"eyes", "Glowing eyes"},
-	{"vehicle", "Car: driver out / get in"},
+	{"vehicle", "Car: driver out / get in"}, {"slowmo", "Slow motion on / off"},
 	{"freelook", "Look around freely"}, {"w", "Forward"}, {"s", "Back"}, {"a", "Left"}, {"d", "Right"},
 }
 D.PAD = {
@@ -46,7 +46,7 @@ D.PADS = {
 	{"dive", "Launch (hold)", 37}, {"punch", "Punch / throw", 39}, {"grab", "Grab / let go", 40}, {"lock", "Lock on / let go", 0},
 	{"heat", "Heat vision (hold)", 36}, {"heat_next", "Next laser type", 0},
 	{"eyes", "Glowing eyes", 0},
-	{"vehicle", "Car: driver out / get in", 0}, {"freelook", "Look around freely", 0},
+	{"vehicle", "Car: driver out / get in", 0}, {"slowmo", "Slow motion on / off", 44}, {"freelook", "Look around freely", 0},
 }
 function D.pad_code(i, with) return i < 16 and with < 16 and with * 16 + i or 256 + with * 32 + i end
 function D.pad_parts(v)
@@ -82,6 +82,7 @@ D.PAGES = {
 		{"invincible", "Invincible", "toggle", about = "Nothing hurts him. Turns Super HP off"},
 		{"super_hp", "Super HP", "toggle", about = "10,000 health, but he can die. Heals slowly after 30 seconds without a hit. Turns Invincible off"},
 		{"no_knock", "No knockback", "toggle", about = "Punches and bullets don't make him stagger or bleed"},
+		{"bounce", "Cars bounce off him", "toggle", about = "A car that drives into him is thrown back, and he stays where he is"},
 		{"hp_bar", "HP bar", "toggle", about = "Shows how much health is left while Super HP is on"},
 		{"hp_x", "HP bar: left / right", "num", min = 0, max = 100, step = 1, about = "0 is the left edge, 100 the right one"},
 		{"hp_y", "HP bar: up / down", "num", min = 0, max = 100, step = 1, about = "0 is the top edge, 100 the bottom one"},

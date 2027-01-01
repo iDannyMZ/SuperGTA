@@ -35,6 +35,12 @@ Carry.CLIPS = CLIPS
 for _, n in ipairs({"dragged", "tackled", "snap", "snapped", "jab1", "jabbed1", "jab2", "jabbed2", "limp",
 	"carry", "carried", "flycarried", "grablasered",
 	}) do CLIPS[n] = {"superman_" .. n, "superman_" .. n} end
+function Carry.warm() for _, c in pairs(CLIPS) do pcall(vise.anim.request_dict, c[1]) end end
+function Carry.there(n)
+	local ok, got = pcall(vise.anim.has_dict_loaded, CLIPS[n][1])
+	if ok and got == false then pcall(vise.anim.request_dict, CLIPS[n][1]) end
+	return not (ok and got == false)
+end
 local ACTS = {
 	snap = {vic = "snapped", hit = 0.82, secs = 1.35},
 	jab1 = {vic = "jabbed1", hit = 0.38, secs = 1.0}, jab2 = {vic = "jabbed2", hit = 0.37, secs = 1.0},

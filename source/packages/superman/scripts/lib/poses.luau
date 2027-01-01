@@ -52,7 +52,7 @@ local STATES = {
 	throw_car_foot = {clip = own("heave_foot"), once = true, bones = {}},
 	throw_foot = {clip = own("throw_foot2"), once = true, bones = {}},
 	tackle = {clip = own("tackle"), flat = true, rate = LOOP, blend_in = 0.18, bones = {}},
-	drag = {clip = own("drag"), flat = true, once = true, blend_in = 0.15, bones = {}},
+	drag = {clip = own("drag"), flat = true, once = true, held = true, blend_in = 0.15, bones = {}},
 	jab1 = {clip = own("jab1"), flat = true, once = true, blend_in = 0.08, blend_out = 0.15, bones = {}},
 	jab2 = {clip = own("jab2"), flat = true, once = true, blend_in = 0.08, blend_out = 0.15, bones = {}},
 	snap = {clip = own("snap"), once = true, blend_in = 0.15, blend_out = 0.3, bones = {}},
@@ -279,10 +279,11 @@ end
 function Poses.keep(h, t)
 	local d = current and STATES[current]
 	local clip = playing or d and d.clip
-	if not (clip and d and not d.once) or t - (look.at or -1) < 0.1 then return end
+	if not (clip and d and (not d.once or d.held)) or t - (look.at or -1) < 0.1 then return end
 	look.at, look.from = t, look.from or t
 	local ok, on = pcall(vise.anim.is_playing, h, clip[1], clip[2])
 	if not ok then return end
+	if on and d.held then look.seen = true return end
 	if on then
 		local got, now = pcall(vise.native.call, "ENTITY::GET_ENTITY_ANIM_CURRENT_TIME", "h,u32,u32->f32", h,
 			vise.joaat(clip[1]), vise.joaat(clip[2]))
@@ -291,7 +292,7 @@ function Poses.keep(h, t)
 		if not look.moved or t - look.still < 1 then return end
 	elseif not look.seen and t - look.from < ((look.tries or 0) < 3 and 1 or 3) then return end
 	vise.log(string.format("superman: the game %s %s: started again", on and "froze" or "dropped", clip[2]))
-	local tries, phase = look.seen and 0 or (look.tries or 0) + 1, look.phase
+	local tries, phase = look.seen and 0 or (look.tries or 0) + 1, d.held and look.seen and 0.95 or look.phase
 	playing = nil
 	Poses.apply(h, nil, current, nil, phase and phase > 0 and phase < 1 and phase or nil)
 	look.tries = tries
@@ -316,6 +317,7 @@ function Poses.preload()
 			end
 		end
 	end
+	if Poses.more then Poses.more() end
 end
 function Poses.refresh(h)
 	local d = current and STATES[current]

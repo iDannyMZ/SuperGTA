@@ -1,11 +1,11 @@
-# Installs (or with -Remove takes out) SuperGTA v1.4.0 by DannyMZ. INSTALL.cmd and REMOVE.cmd start it; you can read here all it does.
+# Installs (or with -Remove takes out) SuperGTA v1.4.1 by DannyMZ. INSTALL.cmd and REMOVE.cmd start it; you can read here all it does.
 # It goes on the internet for nothing, needs no administrator, and changes nothing outside the folder of the program that runs the game.
 #   -Folder  that folder, or a program in it (without: it is looked for)     -Yes  ask nothing (for tests)
 param([string]$Folder = '', [switch]$Remove, [switch]$Yes)
 Set-StrictMode -Version 2
 $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'  # (Windows' own bar while unpacking lies over the banner)
-$version = 'v1.4.0'
+$version = 'v1.4.1'
 $here = Split-Path -Parent $PSScriptRoot
 $needVise = [version]'1.2.5'
 $withVise = Test-Path "$PSScriptRoot\VISE-Runner-Bundle-*.zip"
@@ -90,43 +90,71 @@ function Test-Runner([string]$dir) {
     if (Test-File "$dir\vise_core.dll") { return $true }
     [bool](Get-ChildItem -LiteralPath $dir -Filter *.exe -File -ErrorAction SilentlyContinue | Where-Object { $_.Name -match $programs -and $_.Name -notmatch $notThem } | Select-Object -First 1)
 }
-function Get-Runner([string]$dir) {  # DIR itself, or the folder in it that has the program; '' when there is none
+$notThere = '^(Windows|ProgramData|Recovery|PerfLogs|\$.*|System Volume Information|Microsoft|Packages|Temp|node_modules|\.git|superman_old)$'
+function Get-Runner([string]$dir, [int]$deep = 0) {  # DIR itself, or the folder in it that has the program (DEEP: so many folders further down too); '' when there is none
+    if (-not $dir) { return '' }
     foreach ($d in $dir, "$dir\bin", "$dir\engine", "$dir\runtime") { if (Test-Runner $d) { return [IO.Path]::GetFullPath($d).TrimEnd('\') } }
+    if ($deep -gt 0) {
+        foreach ($c in Get-ChildItem -LiteralPath $dir -Directory -ErrorAction SilentlyContinue) {
+            if ($script:clock.Elapsed.TotalSeconds -gt 25) { return '' }
+            if ($c.Name -match $notThere) { continue }
+            $r = Get-Runner $c.FullName ($deep - 1)
+            if ($r) { return $r }
+        }
+    }
     ''
 }
 function Find-Runners {
     $found = New-Object Collections.Generic.List[string]
-    $add = { param($d) $r = Get-Runner $d; if ($r -and -not ($found -contains $r)) { $found.Add($r) } }
+    $script:clock = [Diagnostics.Stopwatch]::StartNew()
+    $add = { param($d, $deep = 0) $r = Get-Runner $d $deep; if ($r -and -not ($found -contains $r)) { $found.Add($r) } }
     # this download was unpacked beside or into it
     $d = $here
     for ($i = 0; $i -lt 3 -and $d; $i++) { & $add $d; $d = Split-Path -Parent $d }
     # VODKA's launcher knows where its program is
     try { & $add (Split-Path -Parent ((Get-Content -LiteralPath "$env:APPDATA\app.skuza.vodka\launcher-config.json" -Raw | ConvertFrom-Json).paths.larpExe)) } catch {}
-    # the usual places, two folders deep, a few seconds at most
-    $clock = [Diagnostics.Stopwatch]::StartNew()
+    # what runs now, and what the shortcuts on the desktop and in the start menu open: the program itself, or a launcher that keeps it further down
+    $told = 'gta|vodka|americas|larp|tequila|vice.?city|victory|leonida|pengvin'
+    foreach ($p in Get-Process -ErrorAction SilentlyContinue) {
+        $f = $null; try { $f = $p.Path } catch {}
+        if ($f -and (Split-Path -Leaf $f) -match "$programs|($told).*launcher|launcher.*($told)") { & $add (Split-Path -Parent $f) 3 }
+    }
+    try {
+        $shell = New-Object -ComObject WScript.Shell
+        foreach ($place in 'Desktop', 'CommonDesktopDirectory', 'StartMenu', 'CommonStartMenu') {
+            $m = [Environment]::GetFolderPath($place)
+            if (-not $m) { continue }
+            foreach ($l in Get-ChildItem -LiteralPath $m -Filter *.lnk -File -Recurse -ErrorAction SilentlyContinue) {
+                $f = $shell.CreateShortcut($l.FullName).TargetPath
+                if ($f -and $f -match '\.exe$' -and ((Split-Path -Leaf $f) -match $programs -or "$($l.BaseName) $(Split-Path -Leaf $f)" -match $told)) { & $add (Split-Path -Parent $f) 3 }
+            }
+        }
+    } catch {}
+    # the usual places, two folders deep (further where the name tells of it), some seconds at most
     $roots = @($env:LOCALAPPDATA, "$env:LOCALAPPDATA\Programs", $env:APPDATA, [Environment]::GetFolderPath('Desktop'), "$env:USERPROFILE\Downloads", [Environment]::GetFolderPath('MyDocuments'))
     $roots += @([IO.DriveInfo]::GetDrives() | Where-Object { $_.DriveType -eq 'Fixed' -and $_.IsReady } | ForEach-Object { $_.RootDirectory.FullName })
     foreach ($root in $roots) {
         if (-not $root -or -not (Test-Dir $root)) { continue }
         foreach ($a in Get-ChildItem -LiteralPath $root -Directory -ErrorAction SilentlyContinue) {
-            if ($clock.Elapsed.TotalSeconds -gt 12) { return $found }
-            if ($a.Name -match '^(Windows|ProgramData|Recovery|PerfLogs|\$.*|System Volume Information|Microsoft|Packages|Temp)$') { continue }
-            & $add $a.FullName
-            foreach ($b in Get-ChildItem -LiteralPath $a.FullName -Directory -ErrorAction SilentlyContinue) { & $add $b.FullName }
+            if ($script:clock.Elapsed.TotalSeconds -gt 15) { return $found }
+            if ($a.Name -match $notThere) { continue }
+            & $add $a.FullName $(if ($a.Name -match $told) { 3 } else { 0 })
+            foreach ($b in Get-ChildItem -LiteralPath $a.FullName -Directory -ErrorAction SilentlyContinue) { & $add $b.FullName $(if ($b.Name -match $told) { 3 } else { 0 }) }
         }
     }
     $found
 }
 function Select-ByHand {
-    Say 'Choose the folder with the program that runs the game (vodka.exe, larp.exe ...).' 'White'
+    Say 'Choose the folder with the program that runs the game (vodka.exe, larp.exe ...). The folder of its launcher will do too.' 'White'
     Add-Type -AssemblyName System.Windows.Forms
     $w = New-Object Windows.Forms.FolderBrowserDialog
-    $w.Description = 'The folder with the program that runs the game (vodka.exe, larp.exe ...)'
+    $w.Description = 'The folder with the program that runs the game (vodka.exe, larp.exe ...), or the folder of its launcher'
     $w.ShowNewFolderButton = $false
     $top = New-Object Windows.Forms.Form -Property @{ TopMost = $true }
     if ($w.ShowDialog($top) -ne 'OK') { Stop-Here 'Nothing was changed.' }
     if ($w.SelectedPath -match '\.zip(\\|$)' -and -not (Test-Dir $w.SelectedPath)) { Stop-Here "That folder is still inside a zip. Unpack the program that runs your game first, then start this again. Nothing was changed." }
-    $r = Get-Runner $w.SelectedPath
+    $script:clock = [Diagnostics.Stopwatch]::StartNew()
+    $r = Get-Runner $w.SelectedPath 4
     # (one this does not know by name: the player does)
     if (-not $r -and (Get-ChildItem -LiteralPath $w.SelectedPath -Filter *.exe -File -ErrorAction SilentlyContinue | Where-Object { $_.Name -notmatch $notThem })) { $r = $w.SelectedPath.TrimEnd('\') }
     if (-not $r) { Stop-Here "No program that runs the game is in $($w.SelectedPath).`nStart this again and choose the folder with vodka.exe, larp.exe or the one you use. Nothing was changed." }
@@ -136,7 +164,8 @@ function Select-Runner {
     if ($Folder) {
         $f = $Folder.Trim('"').TrimEnd('\')
         if (Test-File $f) { $f = Split-Path -Parent $f }
-        $r = Get-Runner $f
+        $script:clock = [Diagnostics.Stopwatch]::StartNew()
+        $r = Get-Runner $f 4
         if (-not $r) { Stop-Here "No program that runs the game is in $f. Nothing was changed." }
         return $r
     }

@@ -18,6 +18,8 @@ Thank you to the supporters on Ko-fi: **Willy Tha Pooh**, **tongtong525**
 - Punch, and lock on to people and cars, by hand or automatically
 - Heat vision with five laser types: burn, slice, burn + slice, blast and auto-aim heads
 - Glowing red eyes, on or off with a key
+- Slow motion, on or off with a key
+- Cars that drive into him bounce off, if you switch it on
 - Grab, carry and throw people, bodies and cars
 - Rip drivers and pilots out of cars, planes and helicopters, and take them over
 - Hold on to planes, helicopters and jets in the air
@@ -56,6 +58,7 @@ All of them can be changed in the menu, under Keys.
 | 1 | Heat vision (hold) |
 | 2 | Glowing eyes on / off |
 | 3 | Next laser type: burn, slice, burn + slice, blast |
+| 4 | Slow motion on / off |
 | 5 | Car: driver out / get in (choose what it does under Combat) |
 | Space (double tap) | Take off / drop |
 | Space (hold, on the ground) | Launch into the sky |
